@@ -22,9 +22,8 @@ android {
 
     buildTypes {
         debug {
+            // 严格保持 applicationId / versionName 与需求一致，不追加 .debug 后缀
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
         }
         release {
             isMinifyEnabled = false

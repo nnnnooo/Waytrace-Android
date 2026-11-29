@@ -76,5 +76,5 @@ app/src/main/assets/   CountryBorders.json（离线国界）+ ChinaGeoJSON/（Ph
 
 - `assets/ChinaGeoJSON/` 有 26 MB，Phase 1 实际未用到，会让 APK 偏大（约 30 MB）。
   确认 Phase 2 方案后可以改成按需下发或只留省级文件。
-- debug 包 `applicationId` 带 `.debug` 后缀，可与正式包共存；`FileProvider` authority 用
-  `packageName + ".fileprovider"`，两者保持一致。
+- debug 包沿用 `com.waytrace.android` 作为 applicationId（按需求不追加 `.debug`），
+  `FileProvider` authority 取 `packageName + ".fileprovider"`。
