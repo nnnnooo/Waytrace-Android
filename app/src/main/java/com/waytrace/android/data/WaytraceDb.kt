@@ -293,12 +293,17 @@ class WaytraceDb private constructor(private val appContext: Context) :
 
     // ---------------------------------------------------------------- 地点规则
 
-    fun activeRules(): List<PlaceRule> {
+    fun activeRules(): List<PlaceRule> = queryRules("WHERE is_active = 1")
+
+    /** 全部规则（含不活跃），地点管理页需要展示“不活跃”标签 */
+    fun allRules(): List<PlaceRule> = queryRules("")
+
+    private fun queryRules(where: String): List<PlaceRule> {
         val out = ArrayList<PlaceRule>()
         val cursor = runCatching {
             readableDatabase.rawQuery(
                 "SELECT id, name, category_raw, latitude, longitude, is_active, radius, min_dwell_minutes " +
-                    "FROM place_rules WHERE is_active = 1",
+                    "FROM place_rules $where ORDER BY is_active DESC, name ASC",
                 emptyArray()
             )
         }.getOrNull() ?: return out

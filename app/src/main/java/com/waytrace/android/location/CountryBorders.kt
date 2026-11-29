@@ -88,6 +88,21 @@ object CountryBorders {
         return null
     }
 
+    /** 国界轮廓（用于详情页绘制光点地图）。坐标为 WGS-84。 */
+    fun outline(context: Context, code: String): List<List<com.waytrace.android.core.LatLng>> {
+        ensureLoaded(context)
+        val entry = entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: return emptyList()
+        return entry.rings.map { flat ->
+            val points = ArrayList<com.waytrace.android.core.LatLng>(flat.size / 2)
+            var i = 0
+            while (i + 1 < flat.size) {
+                points.add(com.waytrace.android.core.LatLng(flat[i + 1], flat[i]))
+                i += 2
+            }
+            points
+        }
+    }
+
     private fun contains(ring: DoubleArray, lon: Double, lat: Double): Boolean {
         if (ring.size < 6) return false
         var inside = false

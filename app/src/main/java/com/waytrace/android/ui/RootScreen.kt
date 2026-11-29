@@ -1,5 +1,6 @@
 package com.waytrace.android.ui
 
+import android.net.Uri
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -17,6 +18,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -25,6 +29,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.waytrace.android.data.PlaceEntry
 
 private data class TabItem(val route: String, val label: String, val icon: ImageVector)
 
@@ -42,6 +47,9 @@ fun RootScreen() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = tabs.any { it.route == currentRoute }
+
+    // 地点编辑需要完整的 PlaceEntry，不能塞进路由参数，放在这里做一次性传递
+    var editingEntry by remember { mutableStateOf<PlaceEntry?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -79,20 +87,71 @@ fun RootScreen() {
                     onOpenSettings = { navController.navigate("settings") }
                 )
             }
+
             composable("places") {
-                PlaceholderScreen(
-                    title = "足迹",
-                    emoji = "👣",
-                    description = "按城市 / 地点归纳的足迹地图与时间段筛选，Phase 2 上线"
+                WorldScreen(
+                    onOpenCountry = { code -> navController.navigate("country/${Uri.encode(code)}") },
+                    onOpenCity = { name -> navController.navigate("city/${Uri.encode(name)}") },
+                    onOpenProvince = { name -> navController.navigate("province/${Uri.encode(name)}") },
+                    onOpenPlaces = { navController.navigate("placesManage") }
                 )
             }
+
+            composable("placesManage") {
+                PlacesManagementScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenEditor = { entry ->
+                        editingEntry = entry
+                        navController.navigate("placeEditor")
+                    }
+                )
+            }
+
+            composable("placeEditor") {
+                val entry = editingEntry
+                if (entry == null) {
+                    // 直接冷启动到该路由时没有上下文，立刻退回上一页
+                    androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
+                } else {
+                    PlaceRuleEditorScreen(
+                        entry = entry,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+            }
+
             composable("regions") {
-                PlaceholderScreen(
-                    title = "省市县",
-                    emoji = "🗺",
-                    description = "点亮走过的省、市、县，Phase 2 上线"
+                ChinaRegionsScreen()
+            }
+
+            composable("country/{code}") { entry ->
+                val code = Uri.decode(entry.arguments?.getString("code") ?: "")
+                CountryDetailScreen(
+                    countryCode = code,
+                    onBack = { navController.popBackStack() },
+                    onOpenStay = { stayId -> navController.navigate("stay/$stayId") }
                 )
             }
+
+            composable("province/{name}") { entry ->
+                val name = Uri.decode(entry.arguments?.getString("name") ?: "")
+                ProvinceDetailScreen(
+                    provinceName = name,
+                    onBack = { navController.popBackStack() },
+                    onOpenStay = { stayId -> navController.navigate("stay/$stayId") }
+                )
+            }
+
+            composable("city/{name}") { entry ->
+                val name = Uri.decode(entry.arguments?.getString("name") ?: "")
+                CityDetailScreen(
+                    cityName = name,
+                    onBack = { navController.popBackStack() },
+                    onOpenStay = { stayId -> navController.navigate("stay/$stayId") }
+                )
+            }
+
             composable("trips") {
                 PlaceholderScreen(
                     title = "旅程",

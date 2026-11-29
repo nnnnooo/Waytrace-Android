@@ -12,8 +12,8 @@ android {
         applicationId = "com.waytrace.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -85,6 +85,9 @@ dependencies {
 
     // LZFSE 解码：读取 iOS 备份里 points_data 的压缩块（纯 JVM 实现，Apache-2.0）
     implementation("org.radarbase:lzfse-decode:0.1.1")
+
+    // PAT 等同步凭据：EncryptedSharedPreferences（不可用时由 SecurePrefs 降级到普通 SharedPreferences）
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

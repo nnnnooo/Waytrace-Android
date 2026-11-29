@@ -3,6 +3,7 @@ package com.waytrace.android.data
 import android.content.Context
 import com.waytrace.android.core.Geo
 import com.waytrace.android.core.LatLng
+import com.waytrace.android.core.PlaceType
 import com.waytrace.android.core.TagState
 import com.waytrace.android.core.TimeX
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -183,5 +184,93 @@ object Store {
             lon = (stay.lon * n + lon) / (n + 1),
             sampleCount = stay.sampleCount + 1
         )
+    }
+
+    // ------------------------------------------------------------ 地点管理
+
+    fun allRules(): List<PlaceRule> = db().allRules()
+
+    /**
+     * 保存规则并做同名重叠去重：同名且圆心距小于两者较大半径时，删掉旧的那条，
+     * 避免同一家店反复调整后堆出多条围栏抢定位名额。
+     */
+    fun saveRule(rule: PlaceRule): PlaceRule {
+        val rules = db().allRules()
+        for (existing in rules) {
+            if (existing.id == rule.id) continue
+            if (existing.name != rule.name) continue
+            val distance = Geo.distance(
+                LatLng(rule.lat, rule.lon),
+                LatLng(existing.lat, existing.lon)
+            )
+            if (distance < maxOf(existing.radius, rule.radius)) {
+                db().deleteRule(existing.id)
+            }
+        }
+        db().upsertRule(rule)
+        invalidateRules()
+        refresh()
+        return rule
+    }
+
+    fun deleteRule(id: String) {
+        db().deleteRule(id)
+        invalidateRules()
+        refresh()
+    }
+
+    /** 忽略地点：删掉规则，并把范围内的自定义名称 / 类型恢复成原始数据 */
+    fun ignorePlace(lat: Double, lon: Double, radius: Double): Int {
+        val center = LatLng(lat, lon)
+        var changed = 0
+        for (stay in db().allStays()) {
+            if (Geo.distance(center, LatLng(stay.lat, stay.lon)) > radius) continue
+            if (stay.customName == null && stay.categoryRaw == null) continue
+            db().upsertStay(stay.copy(customName = null, categoryRaw = null))
+            changed++
+        }
+        invalidateRules()
+        refresh()
+        return changed
+    }
+
+    /** 合并地点：把源规则与范围内的停留并入目标地点（名称 + 类型） */
+    fun mergePlace(target: PlaceRule, sourceLat: Double, sourceLon: Double, sourceRadius: Double): Int {
+        val center = LatLng(sourceLat, sourceLon)
+        var changed = 0
+        for (stay in db().allStays()) {
+            if (Geo.distance(center, LatLng(stay.lat, stay.lon)) > sourceRadius) continue
+            db().upsertStay(
+                stay.copy(
+                    customName = target.name,
+                    placeName = target.name,
+                    categoryRaw = target.categoryRaw ?: stay.categoryRaw,
+                    tagStateRaw = TagState.TAGGED
+                )
+            )
+            changed++
+        }
+        invalidateRules()
+        refresh()
+        return changed
+    }
+
+    /** 重命名范围内所有停留 */
+    fun renameStays(stayIds: List<String>, name: String, category: PlaceType?): Int {
+        var changed = 0
+        for (id in stayIds) {
+            val stay = db().allStays().firstOrNull { it.id == id } ?: continue
+            db().upsertStay(
+                stay.copy(
+                    customName = name,
+                    placeName = name,
+                    categoryRaw = category?.raw ?: stay.categoryRaw,
+                    tagStateRaw = TagState.TAGGED
+                )
+            )
+            changed++
+        }
+        refresh()
+        return changed
     }
 }
