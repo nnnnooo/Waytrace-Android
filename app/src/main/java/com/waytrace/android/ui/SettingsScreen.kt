@@ -1,0 +1,441 @@
+package com.waytrace.android.ui
+
+import android.Manifest
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.waytrace.android.BuildConfig
+import com.waytrace.android.core.Prefs
+import com.waytrace.android.core.TrackingMode
+import com.waytrace.android.data.BackupManager
+import com.waytrace.android.data.Store
+import com.waytrace.android.export.CalendarExporter
+import com.waytrace.android.location.Permissions
+import com.waytrace.android.location.TrackingController
+import com.waytrace.android.location.TrackingHub
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val status by TrackingHub.status.collectAsStateWithLifecycle()
+
+    var enabled by remember { mutableStateOf(Prefs.enabled) }
+    var mode by remember { mutableStateOf(Prefs.mode()) }
+    var batteryIgnored by remember { mutableStateOf(Permissions.isIgnoringBatteryOptimizations(context)) }
+    var foregroundGranted by remember { mutableStateOf(Permissions.hasForegroundLocation(context)) }
+    var backgroundGranted by remember { mutableStateOf(Permissions.hasBackgroundLocation(context)) }
+    var notificationGranted by remember { mutableStateOf(Permissions.hasNotification(context)) }
+    var calendarGranted by remember { mutableStateOf(Permissions.hasCalendar(context)) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var pendingMerge by remember { mutableStateOf(false) }
+
+    fun refreshPermissionStates() {
+        batteryIgnored = Permissions.isIgnoringBatteryOptimizations(context)
+        foregroundGranted = Permissions.hasForegroundLocation(context)
+        backgroundGranted = Permissions.hasBackgroundLocation(context)
+        notificationGranted = Permissions.hasNotification(context)
+        calendarGranted = Permissions.hasCalendar(context)
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshPermissionStates() }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        refreshPermissionStates()
+        if (Permissions.hasForegroundLocation(context) && Prefs.enabled) {
+            TrackingController.setEnabled(context, true)
+        }
+    }
+
+    val backgroundLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refreshPermissionStates() }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { refreshPermissionStates() }
+
+    val calendarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { refreshPermissionStates() }
+
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { BackupManager.export(context, uri) }
+            toast(context, result.message)
+        }
+    }
+
+    val openBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val merge = pendingMerge
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { BackupManager.import(context, uri, merge) }
+            toast(context, result.message)
+        }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("恢复备份") },
+            text = { Text("「合并」只补缺失的记录，不覆盖已有数据；「覆盖」会先清空本机全部轨迹与停留。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showImportDialog = false
+                    pendingMerge = true
+                    openBackup.launch(arrayOf("*/*"))
+                }) { Text("合并恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showImportDialog = false
+                    pendingMerge = false
+                    openBackup.launch(arrayOf("*/*"))
+                }) { Text("覆盖恢复") }
+            }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        ScreenHeader(title = "设置", onBack = onBack)
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                SectionCard(title = "自动记录") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "开启自动记录", fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "后台常驻前台服务，持续记录轨迹与停留",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = enabled,
+                            onCheckedChange = { checked ->
+                                if (checked && !Permissions.hasForegroundLocation(context)) {
+                                    locationLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                    return@Switch
+                                }
+                                enabled = checked
+                                TrackingController.setEnabled(context, checked)
+                            }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TrackingMode.entries.forEach { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    mode = item
+                                    TrackingController.setMode(context, item)
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = item.title, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = item.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (mode == item) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (Prefs.isPaused()) "已暂停，将于 ${com.waytrace.android.core.TimeX.time(Prefs.pausedUntil)} 恢复"
+                            else "当前状态：${status.activity.title}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            if (Prefs.isPaused()) {
+                                TrackingController.resume(context)
+                            } else {
+                                TrackingController.pause(context, 30)
+                            }
+                        }) {
+                            Text(text = if (Prefs.isPaused()) "恢复" else "暂停 30 分钟")
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "权限与后台保活") {
+                    PermissionRow(
+                        title = "精确位置",
+                        granted = foregroundGranted,
+                        actionText = if (foregroundGranted) "" else "授权",
+                        onAction = {
+                            locationLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    )
+                    PermissionRow(
+                        title = "后台位置（始终允许）",
+                        granted = backgroundGranted,
+                        actionText = if (backgroundGranted) "" else "授权",
+                        onAction = {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            } else {
+                                Permissions.openAppSettings(context)
+                            }
+                        }
+                    )
+                    PermissionRow(
+                        title = "通知（常驻提醒）",
+                        granted = notificationGranted,
+                        actionText = if (notificationGranted) "" else "授权",
+                        onAction = {
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                Permissions.openAppSettings(context)
+                            }
+                        }
+                    )
+                    PermissionRow(
+                        title = "忽略电池优化",
+                        granted = batteryIgnored,
+                        actionText = if (batteryIgnored) "" else "去设置",
+                        onAction = {
+                            val ok = Permissions.requestIgnoreBatteryOptimizations(context)
+                            if (!ok) Permissions.openAppSettings(context)
+                        }
+                    )
+                }
+            }
+
+            item {
+                SectionCard(title = "数据备份") {
+                    Text(
+                        text = "导出的 .sqlite 与 iPhone 版备份格式完全一致，可直接互相恢复。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ActionRow(text = "导出备份（.sqlite）") {
+                        createBackup.launch("Waytrace16-Backup.sqlite")
+                    }
+                    ActionRow(text = "从备份恢复") { showImportDialog = true }
+                }
+            }
+
+            item {
+                SectionCard(title = "导出至日历") {
+                    Text(
+                        text = "把今天的停留写入系统日历，包含时段、地点与心情备注。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ActionRow(
+                        text = if (calendarGranted) "导出今天的停留" else "授权日历并导出"
+                    ) {
+                        if (!calendarGranted) {
+                            calendarLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.READ_CALENDAR,
+                                    Manifest.permission.WRITE_CALENDAR
+                                )
+                            )
+                        } else {
+                            scope.launch {
+                                val message = withContext(Dispatchers.IO) { exportTodayToCalendar(context) }
+                                toast(context, message)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "关于") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "版本", modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "漫迹 Waytrace · 数据库与坐标（WGS-84）与 iOS 版 100% 互通。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(28.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(14.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 10.dp)
+        )
+        content()
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    granted: Boolean,
+    actionText: String,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Dot(
+            color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            size = 8
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        if (granted) {
+            Text(
+                text = "已授权",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            TextButton(onClick = onAction) { Text(text = actionText) }
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(text: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun toast(context: Context, message: String) {
+    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+}
+
+private fun exportTodayToCalendar(context: Context): String {
+    val stays = Store.staysOfDay(System.currentTimeMillis()).filter { it.departure != null }
+    if (stays.isEmpty()) return "今天还没有可导出的停留"
+    var success = 0
+    for (stay in stays) {
+        if (CalendarExporter.insert(context, stay)) success += 1
+    }
+    return if (success == 0) "写入日历失败，请检查日历账号是否可用" else "已写入 $success 条日程"
+}

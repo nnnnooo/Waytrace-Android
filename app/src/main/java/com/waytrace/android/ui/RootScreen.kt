@@ -1,0 +1,132 @@
+package com.waytrace.android.ui
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Luggage
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+
+private data class TabItem(val route: String, val label: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    TabItem("today", "今天", Icons.Filled.Today),
+    TabItem("places", "足迹", Icons.Filled.Place),
+    TabItem("regions", "省市县", Icons.Filled.Map),
+    TabItem("trips", "旅程", Icons.Filled.Luggage),
+    TabItem("stats", "统计", Icons.Filled.BarChart)
+)
+
+@Composable
+fun RootScreen() {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = tabs.any { it.route == currentRoute }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = { navController.switchTab(tab.route) },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = "today",
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize()
+        ) {
+            composable("today") {
+                TodayScreen(
+                    onOpenMap = { navController.navigate("map") },
+                    onOpenStay = { stayId -> navController.navigate("stay/$stayId") },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
+            composable("places") {
+                PlaceholderScreen(
+                    title = "足迹",
+                    emoji = "👣",
+                    description = "按城市 / 地点归纳的足迹地图与时间段筛选，Phase 2 上线"
+                )
+            }
+            composable("regions") {
+                PlaceholderScreen(
+                    title = "省市县",
+                    emoji = "🗺",
+                    description = "点亮走过的省、市、县，Phase 2 上线"
+                )
+            }
+            composable("trips") {
+                PlaceholderScreen(
+                    title = "旅程",
+                    emoji = "🧳",
+                    description = "自动发现的多日旅程与行程封面，Phase 3 上线"
+                )
+            }
+            composable("stats") {
+                PlaceholderScreen(
+                    title = "统计",
+                    emoji = "📊",
+                    description = "里程、停留时长、出行方式占比等年度回顾，Phase 3 上线"
+                )
+            }
+            composable("map") {
+                FullScreenMapScreen(onBack = { navController.popBackStack() })
+            }
+            composable("stay/{stayId}") { entry ->
+                StayDetailScreen(
+                    stayId = entry.arguments?.getString("stayId") ?: "",
+                    onBack = { navController.popBackStack() }
+                )
+            }
+            composable("settings") {
+                SettingsScreen(onBack = { navController.popBackStack() })
+            }
+        }
+    }
+}
+
+private fun NavHostController.switchTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}

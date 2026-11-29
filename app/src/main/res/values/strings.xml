@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">漫迹</string>
+
+    <string name="notif_channel_tracking">轨迹记录</string>
+    <string name="notif_channel_tracking_desc">常驻通知，用于保持后台定位不被系统回收</string>
+    <string name="notif_title">漫迹正在记录</string>
+
+    <string name="mode_precise">精细</string>
+    <string name="mode_balanced">均衡</string>
+    <string name="mode_battery">省电</string>
+</resources>
