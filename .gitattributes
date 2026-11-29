@@ -1,0 +1,19 @@
+* text=auto eol=lf
+
+# 脚本与 CI 必须是 LF，否则 Linux runner 上会报 $'\r': command not found
+*.sh text eol=lf
+gradlew text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.kts text eol=lf
+*.kt text eol=lf
+*.properties text eol=lf
+
+# Windows 批处理只能是 CRLF
+*.bat text eol=crlf
+
+# 二进制资源不要做换行转换
+*.jar binary
+*.png binary
+*.json binary
+*.sqlite binary
