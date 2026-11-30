@@ -206,7 +206,10 @@ fun TripDetailScreen(tripId: String, onBack: () -> Unit, onOpenStay: (String) ->
                                 )
                                 Text(
                                     buildString {
-                                        append("${((duration / 86_400_000L).toInt() + 1).coerceAtLeast(1)} 天")
+                                        // 与全局统计一致：按自然日去重，不按精确 24h 差
+                                        val days = ((TimeX.dayStart(current.endDate ?: System.currentTimeMillis()) -
+                                            TimeX.dayStart(current.startDate)) / 86_400_000L + 1).toInt()
+                                        append("${days.coerceAtLeast(1)} 天")
                                         current.activityRaw?.let { activity ->
                                             ActivityType.of(activity)?.let { append(" · ${it.emoji} ${it.title}") }
                                         }

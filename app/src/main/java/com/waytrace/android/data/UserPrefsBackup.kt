@@ -22,7 +22,7 @@ object UserPrefsBackup {
         obj.put("dismissedTrips", JSONArray(Prefs.dismissedTrips.toList().sorted()))
         obj.put("photosLocatedOnly", Prefs.photosLocatedOnly)
         obj.put("journeyRoute", Prefs.journeyRoute)
-        obj.put("hapticsEnabled", true)
+        obj.put("hapticsEnabled", Prefs.hapticsEnabled)
         BackupState.writeJson(BackupState.KEY_USER_PREFS, obj)
     }
 
@@ -39,10 +39,12 @@ object UserPrefsBackup {
             }
             if (obj.has("dismissedTrips")) {
                 val list = BackupState.stringList(obj.optJSONArray("dismissedTrips"))
-                Prefs.dismissedTrips = Prefs.dismissedTrips + list
+                // 与 iOS 一致：以备份为准整体覆盖，否则 iOS 端已恢复的旅程在 Android 仍被隐藏
+                Prefs.dismissedTrips = list.toSet()
             }
             if (obj.has("photosLocatedOnly")) Prefs.photosLocatedOnly = obj.optBoolean("photosLocatedOnly", false)
             if (obj.has("journeyRoute")) Prefs.journeyRoute = obj.optString("journeyRoute", "canal")
+            if (obj.has("hapticsEnabled")) Prefs.hapticsEnabled = obj.optBoolean("hapticsEnabled", true)
         }
     }
 }

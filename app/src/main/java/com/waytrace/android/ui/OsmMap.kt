@@ -102,6 +102,8 @@ fun OsmMapView(
         },
         update = { view ->
             view.setMultiTouchControls(interactive)
+            // 先让旧 Overlay 走 onDetach 释放持有的 MapView 引用，再移除
+            view.overlays.filter { it is Polyline || it is Marker }.forEach { it.onDetach(view) }
             view.overlays.removeAll { it is Polyline || it is Marker }
             for (line in lines) {
                 if (line.points.size < 2) continue

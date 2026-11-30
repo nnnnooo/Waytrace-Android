@@ -95,9 +95,9 @@ object WorldStats {
             .sortedByDescending { it.dayCount }
     }
 
-    /** 省级兜底名（Geocoder 只给到省时会出现「河北省」这种城市名） */
+    /** 省级兜底名（Geocoder 只给到省时会出现「河北省」这种城市名）；与 iOS 完全一致 */
     fun isProvinceOnlyName(name: String): Boolean =
-        name.endsWith("省") || name.endsWith("自治区") || name.endsWith("特别行政区")
+        name.endsWith("省") || name.endsWith("自治区") || name == "未知地点"
 
     /**
      * 把连续的同城停留合成一次「到访」。

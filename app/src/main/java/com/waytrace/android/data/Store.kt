@@ -10,6 +10,7 @@ import com.waytrace.android.core.TimeX
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 
 /**
@@ -80,7 +81,7 @@ object Store {
         val dayEnd = TimeX.dayEnd(now)
         _todayChunks.value = db().chunksBetween(dayStart, dayEnd)
         _todayStays.value = db().staysBetween(dayStart, dayEnd)
-        _revision.value = _revision.value + 1
+        _revision.update { it + 1 }
     }
 
     // ------------------------------------------------------------ 写入
@@ -221,17 +222,28 @@ object Store {
             )
         }
         if (stay.placeName == null) {
-            // 与 iOS 一致：附近 150 米内历史停留的名字可复用，避免重复逆地理
-            val previous = allStays()
-                .asReversed()
-                .firstOrNull { it.id != stay.id && it.placeName != null }
-            // 仅在非常接近时复用，这里只做同一点位（25 米内）匹配
+            // 与 iOS applyFallbackPlaceNameConsolidation 一致：
+            // 复用 80m 内、距离最近的历史自定义名，并跳过已被活跃 PlaceRule 管辖的点位
+            val rules = allRules()
+            val candidates = allStays().filter { candidate ->
+                candidate.id != stay.id && !candidate.customName.isNullOrBlank() &&
+                    rules.none { rule ->
+                        Geo.distance(LatLng(rule.lat, rule.lon), LatLng(candidate.lat, candidate.lon)) <=
+                            maxOf(rule.radius, 80.0) || rule.name == candidate.customName
+                    }
+            }
+            val previous = candidates.minByOrNull {
+                Geo.distance(LatLng(stay.lat, stay.lon), LatLng(it.lat, it.lon))
+            }
             if (previous != null &&
-                Geo.distance(LatLng(stay.lat, stay.lon), LatLng(previous.lat, previous.lon)) <= 25.0
+                Geo.distance(LatLng(stay.lat, stay.lon), LatLng(previous.lat, previous.lon)) <= 80.0
             ) {
                 return stay.copy(
-                    placeName = previous.placeName,
-                    categoryRaw = stay.categoryRaw ?: previous.categoryRaw,
+                    placeName = previous.customName ?: previous.placeName,
+                    // 只继承用户手动选过的类型，不把自动分类的 MKPOICategory* 带过去
+                    categoryRaw = if (PlaceType.entries.any { it.raw == previous.categoryRaw }) {
+                        previous.categoryRaw
+                    } else stay.categoryRaw,
                     street = previous.street,
                     city = previous.city,
                     region = previous.region,

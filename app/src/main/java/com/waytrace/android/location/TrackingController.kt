@@ -20,7 +20,11 @@ object TrackingController {
         TrackingHub.setEnabled(enabled)
         if (enabled) {
             Prefs.pausedUntil = 0L
-            LocationTrackingService.start(context)
+            // Android 12+ 后台启动前台服务会抛 IllegalStateException，不能让设置页崩掉
+            if (!runCatching { LocationTrackingService.start(context) }.isSuccess) {
+                Prefs.enabled = false
+                TrackingHub.setEnabled(false)
+            }
         } else {
             LocationTrackingService.stop(context)
         }
@@ -31,7 +35,7 @@ object TrackingController {
         TrackingHub.setMode(mode)
         if (Prefs.enabled) {
             // 重新下发一次 onStartCommand，服务会用新的采样参数重开定位
-            LocationTrackingService.start(context)
+            runCatching { LocationTrackingService.start(context) }
         }
     }
 

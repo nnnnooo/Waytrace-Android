@@ -489,7 +489,8 @@ fun TripEditorDialog(
                     id = trip?.id ?: UUID.randomUUID().toString().uppercase(),
                     title = title.ifBlank { "未命名旅程" },
                     startDate = start,
-                    endDate = end ?: trip?.endDate,
+                    // end 为 null 表示「进行中」，不能回退到旧结束日期
+                    endDate = end,
                     notes = notes,
                     coverEmoji = emoji,
                     activityRaw = activity

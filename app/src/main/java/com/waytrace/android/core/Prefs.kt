@@ -22,6 +22,7 @@ object Prefs {
     const val KEY_PROFILE_SUBTITLE = "wt16.profile.subtitle"
     const val KEY_JOURNEY_ROUTE = "wt16.journey.route"
     const val KEY_PHOTOS_LOCATED_ONLY = "wt16.photos.locatedOnly"
+    const val KEY_HAPTICS = "wt16.haptics.enabled"
 
     // 日历导出（键名与 iOS CalendarExportService.Keys 对齐）
     const val KEY_CAL_MODE = "wt16.calendar.mode"
@@ -91,12 +92,16 @@ object Prefs {
         set(value) = require().edit().putString(KEY_PROFILE_SUBTITLE, value).apply()
 
     var journeyRoute: String
-        get() = require().getString(KEY_JOURNEY_ROUTE, "canal") ?: "grand-canal"
+        get() = require().getString(KEY_JOURNEY_ROUTE, "canal") ?: "canal"
         set(value) = require().edit().putString(KEY_JOURNEY_ROUTE, value).apply()
 
     var photosLocatedOnly: Boolean
         get() = require().getBoolean(KEY_PHOTOS_LOCATED_ONLY, false)
         set(value) = require().edit().putBoolean(KEY_PHOTOS_LOCATED_ONLY, value).apply()
+
+    var hapticsEnabled: Boolean
+        get() = require().getBoolean(KEY_HAPTICS, true)
+        set(value) = require().edit().putBoolean(KEY_HAPTICS, value).apply()
 
     // ------------------------------------------------------------ 日历导出偏好
 
@@ -115,7 +120,7 @@ object Prefs {
         set(value) = require().edit().putString(KEY_CAL_BY_CATEGORY, value).apply()
 
     var calendarTitleFormat: String
-        get() = require().getString(KEY_CAL_TITLE, "categoryPlace") ?: "categoryPlace"
+        get() = require().getString(KEY_CAL_TITLE, "categoryDashPlace") ?: "categoryDashPlace"
         set(value) = require().edit().putString(KEY_CAL_TITLE, value).apply()
 
     var calendarIncludeNotes: Boolean

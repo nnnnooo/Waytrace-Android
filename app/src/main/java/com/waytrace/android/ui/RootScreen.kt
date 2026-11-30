@@ -48,9 +48,6 @@ fun RootScreen() {
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = tabs.any { it.route == currentRoute }
 
-    // 地点编辑需要完整的 PlaceEntry，不能塞进路由参数，放在这里做一次性传递
-    var editingEntry by remember { mutableStateOf<PlaceEntry?>(null) }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -110,17 +107,20 @@ fun RootScreen() {
             composable("placesManage") {
                 PlacesManagementScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenEditor = { entry ->
-                        editingEntry = entry
-                        navController.navigate("placeEditor")
-                    }
+                    // 只传 id：整对象放 remember 会在旋转屏幕后丢失
+                    onOpenEditor = { entry -> navController.navigate("placeEditor/${Uri.encode(entry.id)}") }
                 )
             }
 
-            composable("placeEditor") {
-                val entry = editingEntry
+            composable("placeEditor/{entryId}") { backStackEntry ->
+                val id = backStackEntry.arguments?.getString("entryId")
+                // 按 id 从数据源重建，配置变化后仍能恢复编辑上下文
+                val entry = remember(id) {
+                    if (id == null) null else com.waytrace.android.data.PlaceIndex
+                        .build(com.waytrace.android.data.Store.allRules(), com.waytrace.android.data.Store.allStays())
+                        .firstOrNull { it.id == id }
+                }
                 if (entry == null) {
-                    // 直接冷启动到该路由时没有上下文，立刻退回上一页
                     androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
                 } else {

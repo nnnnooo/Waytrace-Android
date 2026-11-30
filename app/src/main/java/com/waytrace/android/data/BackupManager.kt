@@ -107,51 +107,65 @@ object BackupManager {
         }
 
         val db = Store.db()
-        if (!merge) db.clearBusinessTables()
-
         val writable = db.writableDatabase
         val path = file.absolutePath.replace("'", "''")
         writable.execSQL("ATTACH DATABASE '$path' AS backup")
         try {
-            val conflict = if (merge) "INSERT OR IGNORE" else "INSERT OR REPLACE"
+            // 旧版 iOS 备份缺后加的列；不补会让下面整条 SELECT 失败（iOS 同样先 ALTER）
+            ensureColumn(writable, "stays", "mood_raw")
+            ensureColumn(writable, "trips", "activity_raw")
+            ensureColumn(writable, "trips", "cover_emoji")
+            ensureColumn(writable, "track_chunks", "trip_id")
 
-            copyTable(
-                writable,
-                "$conflict INTO track_chunks (id, start_date, end_date, distance, point_count, min_lat, " +
-                    "max_lat, min_lon, max_lon, mode_raw, points_data, trip_id) " +
-                    "SELECT id, start_date, end_date, distance, point_count, min_lat, max_lat, min_lon, " +
-                    "max_lon, mode_raw, points_data, trip_id FROM backup.track_chunks"
-            )
-            copyTable(
-                writable,
-                "$conflict INTO stays (id, arrival, departure, latitude, longitude, sample_count, place_name, " +
-                    "category_raw, street, city, region, country, country_code, is_landmark, tag_state_raw, " +
-                    "custom_name, note, source_raw, time_zone_id, mood_raw) " +
-                    "SELECT id, arrival, departure, latitude, longitude, sample_count, place_name, " +
-                    "category_raw, street, city, region, country, country_code, is_landmark, tag_state_raw, " +
-                    "custom_name, note, source_raw, time_zone_id, mood_raw FROM backup.stays"
-            )
-            copyTable(
-                writable,
-                "$conflict INTO trips (id, title, start_date, end_date, notes, cover_emoji, activity_raw) " +
-                    "SELECT id, title, start_date, end_date, notes, cover_emoji, activity_raw FROM backup.trips"
-            )
-            copyTable(
-                writable,
-                "$conflict INTO place_rules (id, name, category_raw, latitude, longitude, is_active, radius, " +
-                    "min_dwell_minutes) SELECT id, name, category_raw, latitude, longitude, is_active, radius, " +
-                    "min_dwell_minutes FROM backup.place_rules"
-            )
-            copyTable(
-                writable,
-                "$conflict INTO privacy_zones (id, name, latitude, longitude, radius) " +
-                    "SELECT id, name, latitude, longitude, radius FROM backup.privacy_zones"
-            )
-            copyTable(
-                writable,
-                "INSERT OR REPLACE INTO app_backup_state (key, payload) " +
-                    "SELECT key, payload FROM backup.app_backup_state"
-            )
+            writable.beginTransaction()
+            try {
+                if (!merge) clearBusinessTablesIn(writable)
+                val conflict = if (merge) "INSERT OR IGNORE" else "INSERT OR REPLACE"
+
+                copyTable(
+                    writable, "轨迹",
+                    "$conflict INTO track_chunks (id, start_date, end_date, distance, point_count, min_lat, " +
+                        "max_lat, min_lon, max_lon, mode_raw, points_data, trip_id) " +
+                        "SELECT id, start_date, end_date, distance, point_count, min_lat, max_lat, min_lon, " +
+                        "max_lon, mode_raw, points_data, trip_id FROM backup.track_chunks"
+                )
+                copyTable(
+                    writable, "停留",
+                    "$conflict INTO stays (id, arrival, departure, latitude, longitude, sample_count, place_name, " +
+                        "category_raw, street, city, region, country, country_code, is_landmark, tag_state_raw, " +
+                        "custom_name, note, source_raw, time_zone_id, mood_raw) " +
+                        "SELECT id, arrival, departure, latitude, longitude, sample_count, place_name, " +
+                        "category_raw, street, city, region, country, country_code, is_landmark, tag_state_raw, " +
+                        "custom_name, note, source_raw, time_zone_id, mood_raw FROM backup.stays"
+                )
+                copyTable(
+                    writable, "旅程",
+                    "$conflict INTO trips (id, title, start_date, end_date, notes, cover_emoji, activity_raw) " +
+                        "SELECT id, title, start_date, end_date, notes, cover_emoji, activity_raw FROM backup.trips"
+                )
+                copyTable(
+                    writable, "地点规则",
+                    "$conflict INTO place_rules (id, name, category_raw, latitude, longitude, is_active, radius, " +
+                        "min_dwell_minutes) SELECT id, name, category_raw, latitude, longitude, is_active, radius, " +
+                        "min_dwell_minutes FROM backup.place_rules"
+                )
+                copyTable(
+                    writable, "隐私区域",
+                    "$conflict INTO privacy_zones (id, name, latitude, longitude, radius) " +
+                        "SELECT id, name, latitude, longitude, radius FROM backup.privacy_zones"
+                )
+                copyTable(
+                    writable, "备份状态",
+                    "INSERT OR REPLACE INTO app_backup_state (key, payload) " +
+                        "SELECT key, payload FROM backup.app_backup_state"
+                )
+                writable.setTransactionSuccessful()
+            } finally {
+                writable.endTransaction()
+            }
+        } catch (t: Throwable) {
+            // 事务已回滚：覆盖模式下原始库仍在，不能报"恢复完成"
+            return OpResult(false, "恢复失败，原有数据已保留：${t.message ?: "备份格式不兼容"}")
         } finally {
             runCatching { writable.execSQL("DETACH DATABASE backup") }
         }
@@ -174,8 +188,35 @@ object BackupManager {
         )
     }
 
-    private fun copyTable(db: SQLiteDatabase, sql: String) {
-        runCatching { db.execSQL(sql) }
+    /** 备份库缺列时补一列空 TEXT，避免旧备份在覆盖恢复时被整表跳过 */
+    private fun ensureColumn(db: SQLiteDatabase, table: String, column: String) {
+        val exists = db.rawQuery("PRAGMA backup.table_info($table)", null).use { cursor ->
+            val names = HashSet<String>()
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0) names.add(cursor.getString(nameIdx))
+            }
+            names.contains(column)
+        }
+        if (!exists) {
+            runCatching { db.execSQL("ALTER TABLE backup.$table ADD COLUMN $column TEXT") }
+        }
+    }
+
+    /** 与 WaytraceDb.clearBusinessTables 等价，但在调用方已开启的事务内执行 */
+    private fun clearBusinessTablesIn(db: SQLiteDatabase) {
+        for (table in listOf("track_chunks", "stays", "trips", "place_rules", "privacy_zones")) {
+            db.delete(table, null, null)
+        }
+    }
+
+    /** 搬运失败必须抛出，让外层事务整体回滚，而不是留半库数据还报成功 */
+    private fun copyTable(db: SQLiteDatabase, label: String, sql: String) {
+        try {
+            db.execSQL(sql)
+        } catch (t: Throwable) {
+            throw IllegalStateException("搬运${label}失败：${t.message ?: "备份格式不兼容"}", t)
+        }
     }
 
     private fun countOf(db: SQLiteDatabase, table: String): Int {

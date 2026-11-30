@@ -43,6 +43,9 @@ class LocationTrackingService : Service() {
         override fun run() {
             engine.onTick()
             refreshNotification(force = false)
+            // 系统可能回收 WakeLock，长距离记录要续期，否则后台定位会变稀疏
+            val lock = wakeLock
+            if (lock == null || !lock.isHeld) acquireWakeLock()
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -65,7 +68,9 @@ class LocationTrackingService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_PAUSE -> {
-                val until = System.currentTimeMillis() + 30 * 60 * 1000L
+                // 尊重 TrackingController.pause(minutes) 写入的时长，不要再硬编码覆盖成 30 分钟
+                val until = Prefs.pausedUntil.takeIf { it > System.currentTimeMillis() }
+                    ?: (System.currentTimeMillis() + 30 * 60 * 1000L)
                 Prefs.pausedUntil = until
                 TrackingHub.setPaused(until)
                 TrackingHub.setActivity(TrackActivity.PAUSED)
@@ -276,7 +281,7 @@ class LocationTrackingService : Service() {
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
             val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "waytrace:tracking")
             lock.setReferenceCounted(false)
-            lock.acquire(12 * 60 * 60 * 1000L)
+            lock.acquire()  // 无限期，由 tickRunnable 检查并续期
             wakeLock = lock
         }
     }

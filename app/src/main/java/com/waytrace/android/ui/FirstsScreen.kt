@@ -110,7 +110,10 @@ fun FirstsScreen(onBack: () -> Unit) {
             val index = PhotoMatcher.loadIndex(context, from, System.currentTimeMillis())
             val used = HashSet<Long>()
             val map = LinkedHashMap<String, Long>()
-            for (first in data.firsts) {
+            // 半径小的先挑：必去 15km → 城市 50km → 国家 200km，
+            // 否则同城的城市条目会先抢走本该给必去条目的精确照片
+            val ordered = data.firsts.sortedBy { PhotoMatcher.radiusFor(it.kind) }
+            for (first in ordered) {
                 if (first.lat == null || first.lon == null) continue
                 val id = PhotoMatcher.match(
                     index = index,

@@ -89,6 +89,8 @@ fun CalendarExportScreen(onBack: () -> Unit) {
 
     var calendars by remember { mutableStateOf<List<CalendarExport.CalendarAccount>>(emptyList()) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    /** 用户显式取消的 ID；后台定位刷新候选列表时不能被重置成全选 */
+    var userDeselected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
     var showTitleDialog by remember { mutableStateOf(false) }
     var permissionGranted by remember { mutableStateOf(CalendarExport.hasPermission(context)) }
@@ -118,7 +120,8 @@ fun CalendarExportScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(candidates) {
-        selectedIds = candidates.map { it.id }.toSet()
+        // 新增候选默认勾选，但保留用户手动取消的选择
+        selectedIds = candidates.map { it.id }.toSet() - userDeselected
     }
 
     fun persistAndRefresh() {
@@ -147,15 +150,20 @@ fun CalendarExportScreen(onBack: () -> Unit) {
         persistAndRefresh()
         exporting = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) { CalendarExport.export(context, picked) }
-            exporting = false
-            markerVersion += 1
-            val message = when {
-                result.exported == 0 -> result.message ?: "导出失败"
-                result.failed == 0 -> "已写入 ${result.exported} 条日程"
-                else -> "已写入 ${result.exported} 条，失败 ${result.failed} 条：${result.message ?: ""}"
+            try {
+                val result = withContext(Dispatchers.IO) { CalendarExport.export(context, picked) }
+                markerVersion += 1
+                val message = when {
+                    result.exported == 0 -> result.message ?: "导出失败"
+                    result.failed == 0 -> "已写入 ${result.exported} 条日程"
+                    else -> "已写入 ${result.exported} 条，失败 ${result.failed} 条：${result.message ?: ""}"
+                }
+                toast(context, message)
+            } catch (t: Throwable) {
+                toast(context, "导出失败：${t.message ?: "未知错误"}")
+            } finally {
+                exporting = false
             }
-            toast(context, message)
         }
     }
 
@@ -233,8 +241,14 @@ fun CalendarExportScreen(onBack: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = {
-                        selectedIds = if (selectedIds.size == candidates.size) emptySet()
-                        else candidates.map { it.id }.toSet()
+                        val all = candidates.map { it.id }.toSet()
+                        if (selectedIds.size == candidates.size) {
+                            selectedIds = emptySet()
+                            userDeselected = all
+                        } else {
+                            selectedIds = all
+                            userDeselected = emptySet()
+                        }
                     }) {
                         Text(if (selectedIds.size == candidates.size && candidates.isNotEmpty()) "取消全选" else "全选")
                     }
@@ -264,8 +278,13 @@ fun CalendarExportScreen(onBack: () -> Unit) {
                         stay = stay,
                         checked = stay.id in selectedIds,
                         onToggle = {
-                            selectedIds = if (stay.id in selectedIds) selectedIds - stay.id
-                            else selectedIds + stay.id
+                            if (stay.id in selectedIds) {
+                                selectedIds -= stay.id
+                                userDeselected += stay.id
+                            } else {
+                                selectedIds += stay.id
+                                userDeselected -= stay.id
+                            }
                         }
                     )
                 }

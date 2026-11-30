@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import com.waytrace.android.core.Geo
 import com.waytrace.android.core.LatLng
 import com.waytrace.android.core.Prefs
+import com.waytrace.android.core.TimeX
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -410,25 +411,33 @@ object PassportStore {
         var segmentByAir = false
         var previousStay: Stay? = null
 
+        fun JSONObject.optText(key: String): String? = optString(key, "").takeIf { it.isNotEmpty() }
+
         fun closeSegment(endMillis: Long, endPort: String) {
             val code = currentCountry ?: return
             if (code == home) return
-            val days = ((endMillis - segmentStart) / 86_400_000L).toInt().coerceAtLeast(1)
-            val entryId = "auto-entry-$code-${segmentStart / 1000}"
-            val exitId = "auto-exit-$code-${endMillis / 1000}"
+            // iOS 按日历日首尾都算（startOfDay 差值 + 1），不能用 24h 整除截断
+            val days = (((TimeX.dayStart(endMillis) - TimeX.dayStart(segmentStart)) / 86_400_000L) + 1)
+                .toInt().coerceAtLeast(1)
+            // ID 必须与 iOS 完全一致：exit 也取「开始时间」，否则跨端隐藏/编辑记录匹配不上
+            val startSeconds = (segmentStart / 1000).toString()
+            val entryId = "entry.$code.$startSeconds"
+            val exitId = "exit.$code.$startSeconds"
+            val entryEdit = overrides.editedAuto.optJSONObject(entryId)
+            val exitEdit = overrides.editedAuto.optJSONObject(exitId)
             if (entryId !in overrides.hiddenAutoIDs) {
                 stamps.add(
                     PassportStamp(
                         id = entryId,
                         kind = PassportStampKind.ENTRY,
                         title = CountryNames.name(code),
-                        subtitle = segmentPort,
-                        date = segmentStart,
+                        subtitle = entryEdit?.optText("port") ?: segmentPort,
+                        date = entryEdit?.let { BackupState.optDate(it, "date") } ?: segmentStart,
                         countryCode = code,
                         lat = segmentStartLat,
                         lon = segmentStartLon,
-                        byAir = segmentByAir,
-                        days = 0
+                        byAir = entryEdit?.optBoolean("byAir") ?: segmentByAir,
+                        days = entryEdit?.optInt("days") ?: 0
                     )
                 )
             }
@@ -438,13 +447,13 @@ object PassportStore {
                         id = exitId,
                         kind = PassportStampKind.EXIT,
                         title = CountryNames.name(code),
-                        subtitle = endPort,
-                        date = endMillis,
+                        subtitle = exitEdit?.optText("port") ?: endPort,
+                        date = exitEdit?.let { BackupState.optDate(it, "date") } ?: endMillis,
                         countryCode = code,
                         lat = segmentStartLat,
                         lon = segmentStartLon,
-                        byAir = segmentByAir,
-                        days = days
+                        byAir = exitEdit?.optBoolean("byAir") ?: segmentByAir,
+                        days = exitEdit?.optInt("days") ?: days
                     )
                 )
             }

@@ -616,9 +616,17 @@ private fun VisaCard(visa: VisaRecord, onEdit: () -> Unit, onDelete: () -> Unit)
                 )
                 Text(
                     "${visa.entries} · 到期 ${TimeX.date(visa.expiryDate)}" +
-                        if (daysLeft in 0..90) " · 还剩 $daysLeft 天" else "",
+                        when {
+                            daysLeft < 0 -> " · 已过期"
+                            daysLeft <= 90 -> " · 还剩 $daysLeft 天"
+                            else -> ""
+                        },
                     fontSize = 11.sp,
-                    color = if (daysLeft in 0..30) Color(0xFFFF9500) else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        daysLeft < 0 -> MaterialTheme.colorScheme.error
+                        daysLeft <= 30 -> Color(0xFFFF9500)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
             TextButton(onClick = onDelete) { Text("删除", fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }

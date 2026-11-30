@@ -234,11 +234,13 @@ fun StayDetailScreen(stayId: String, onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(20.dp))
             Button(
                 onClick = {
-                    val newArrival = applyTime(stay.arrival, startText) ?: stay.arrival
-                    var newEnd = applyTime(stay.departure ?: stay.arrival, endText) ?: stay.departure
+                    // 编辑期间后台可能补全了逆地理/分类/心情，保存时以库里最新记录为底
+                    val latest = Store.stay(stayId) ?: stay
+                    val newArrival = applyTime(latest.arrival, startText) ?: latest.arrival
+                    var newEnd = applyTime(latest.departure ?: latest.arrival, endText) ?: latest.departure
                     if (newEnd != null && newEnd <= newArrival) newEnd = newArrival + 60_000L
                     Store.saveStay(
-                        stay.copy(
+                        latest.copy(
                             customName = name.trim().takeIf { it.isNotEmpty() },
                             categoryRaw = category.raw,
                             tagStateRaw = TagState.TAGGED,

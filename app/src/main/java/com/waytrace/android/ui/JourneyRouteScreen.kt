@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,8 +57,9 @@ import kotlin.math.sin
 fun JourneyRouteScreen(onBack: () -> Unit) {
     var groundKm by remember { mutableStateOf(0.0) }
     var routeId by remember { mutableStateOf(Prefs.journeyRoute) }
+    val revision by Store.revision.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revision) {
         val chunks = withContext(Dispatchers.Default) { Store.allChunks() }
         groundKm = chunks.filter { it.mode != MovementMode.FLYING }.sumOf { it.distance } / 1000.0
     }

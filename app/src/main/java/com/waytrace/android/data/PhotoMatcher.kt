@@ -60,8 +60,13 @@ object PhotoMatcher {
             MediaStore.Images.Media.LONGITUDE,
             MediaStore.Images.Media.MIME_TYPE
         )
-        val selection = "${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.Images.Media.DATE_ADDED} <= ?"
-        val args = arrayOf((from / 1000 - 86_400).toString(), (to / 1000 + 86_400).toString())
+        // DATE_TAKEN 是毫秒、DATE_ADDED 是秒；两边都查，避免旧照片后导入时被 SQL 阶段漏掉
+        val selection = "(${MediaStore.Images.Media.DATE_TAKEN} >= ? AND ${MediaStore.Images.Media.DATE_TAKEN} <= ?) " +
+            "OR (${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.Images.Media.DATE_ADDED} <= ?)"
+        val args = arrayOf(
+            (from - 86_400_000L).toString(), (to + 86_400_000L).toString(),
+            (from / 1000 - 86_400).toString(), (to / 1000 + 86_400).toString()
+        )
         val out = ArrayList<Photo>()
         runCatching {
             context.contentResolver.query(
@@ -83,7 +88,8 @@ object PhotoMatcher {
                     val taken = if (takenCol >= 0) cursor.getLong(takenCol) else 0L
                     val added = if (addedCol >= 0) cursor.getLong(addedCol) * 1000L else 0L
                     val date = if (taken > 0) taken else added
-                    if (date <= 0) continue
+                    // 最终时间以 DATE_TAKEN 优先，SQL 是宽松预筛，这里再按实际日期收一次
+                    if (date <= 0 || date < from - 86_400_000L || date > to + 86_400_000L) continue
                     val rawLat = if (latCol >= 0 && !cursor.isNull(latCol)) cursor.getDouble(latCol) else Double.NaN
                     val rawLon = if (lonCol >= 0 && !cursor.isNull(lonCol)) cursor.getDouble(lonCol) else Double.NaN
                     val hasLocation = !rawLat.isNaN() && !rawLon.isNaN() && (rawLat != 0.0 || rawLon != 0.0)
@@ -128,7 +134,8 @@ object PhotoMatcher {
             val hasGeo = photo.lat != null && photo.lon != null
             if (hasGeo) {
                 // 必须先日期接近，再判断坐标，防止「同一趟行程」被贴到别的城市
-                if (dt > 36 * 3600_000L) continue
+                // 按日期匹配：跨天（>24h）的照片不算同一天
+                if (dt > 24 * 3600_000L) continue
                 if (lat == null || lon == null) continue
                 val distance = Geo.distance(LatLng(lat, lon), LatLng(photo.lat!!, photo.lon!!))
                 if (distance > radiusKm * 1000.0) continue

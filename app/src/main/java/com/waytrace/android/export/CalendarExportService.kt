@@ -364,6 +364,11 @@ object CalendarExport {
             put(CalendarContract.Events.TITLE, draft.title)
             put(CalendarContract.Events.DESCRIPTION, draft.notes)
             put(CalendarContract.Events.EVENT_LOCATION, draft.stay.displayName)
+            // iOS 写 EKStructuredLocation.geoLocation；这里写 WGS-84 原始坐标，
+            // 不能写 GCJ-02，否则日历地图会再偏移一次约 500m
+            // EventsColumns 在 SDK 里是 protected，直接用官方列名
+            put("latitude", draft.stay.lat)
+            put("longitude", draft.stay.lon)
             put(CalendarContract.Events.DTSTART, draft.startAt)
             put(CalendarContract.Events.DTEND, draft.endAt)
             put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)

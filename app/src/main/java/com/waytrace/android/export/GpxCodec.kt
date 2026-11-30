@@ -13,7 +13,9 @@ import com.waytrace.android.data.TrackChunk
 import com.waytrace.android.location.TrackingEngine
 import org.xmlpull.v1.XmlPullParser
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
@@ -63,6 +65,8 @@ object GpxCodec {
             var event = parser.eventType
             var inSegment = false
             var inWaypoint = false
+            // rtept 不在 trkseg 内，需要独立的「在某个点内部」标志来接 <time>
+            var inPoint = false
             var lat = 0.0
             var lon = 0.0
             var ele = 0.0
@@ -82,6 +86,7 @@ object GpxCodec {
                                     inSegment = true
                                 }
                                 "trkpt", "rtept" -> {
+                                    inPoint = true
                                     lat = parser.getAttributeValue(null, "lat")?.toDoubleOrNull() ?: 0.0
                                     lon = parser.getAttributeValue(null, "lon")?.toDoubleOrNull() ?: 0.0
                                     ele = 0.0
@@ -106,24 +111,42 @@ object GpxCodec {
                                     inSegment = false
                                 }
                                 "trkpt", "rtept" -> {
-                                    val stamp = time ?: parseTime(text.toString().trim())
-                                    if (lat != 0.0 || lon != 0.0) {
-                                        current.add(
-                                            TrackPoint(
-                                                lat = lat,
-                                                lon = lon,
-                                                altitude = ele,
-                                                speed = 0.0,
-                                                accuracy = 0.0,
-                                                time = stamp ?: 0L
-                                            )
+                                    inPoint = false
+                                    val stamp = time  // 不能用 text 兜底：它可能已被 <name> 等子元素覆盖
+                                    val valid = (lat != 0.0 || lon != 0.0) &&
+                                        lat in -90.0..90.0 && lon in -180.0..180.0
+                                    if (valid) {
+                                        val point = TrackPoint(
+                                            lat = lat,
+                                            lon = lon,
+                                            altitude = ele,
+                                            speed = 0.0,
+                                            accuracy = 0.0,
+                                            time = stamp ?: 0L
                                         )
+                                        // 与 iOS 一致：时间倒退 / 断档 >20min / 跳点 >10km / >600 点都拆段，
+                                        // 否则断档两点会被连成一条虚假直线
+                                        if (current.isNotEmpty()) {
+                                            val last = current.last()
+                                            val jump = Geo.distance(
+                                                LatLng(last.lat, last.lon), LatLng(point.lat, point.lon)
+                                            )
+                                            val badTime = stamp != null && last.time > 0 &&
+                                                (stamp < last.time || stamp - last.time > 20 * 60_000L)
+                                            if (badTime || jump > 10_000 || current.size >= 600) {
+                                                if (current.size >= 2) segments.add(current)
+                                                current = ArrayList()
+                                            }
+                                        }
+                                        current.add(point)
                                         total++
                                         if (total % 500 == 0) onProgress?.invoke(total)
                                     }
                                 }
                                 "wpt" -> {
-                                    if (lat != 0.0 || lon != 0.0) {
+                                    if ((lat != 0.0 || lon != 0.0) &&
+                                        lat in -90.0..90.0 && lon in -180.0..180.0
+                                    ) {
                                         waypoints.add(
                                             RawWaypoint(
                                                 lat = lat,
@@ -137,7 +160,7 @@ object GpxCodec {
                                 }
                                 "ele" -> ele = text.toString().trim().toDoubleOrNull() ?: 0.0
                                 "time" -> {
-                                    if (inWaypoint || inSegment) time = parseTime(text.toString().trim())
+                                    if (inWaypoint || inPoint) time = parseTime(text.toString().trim())
                                 }
                                 "name" -> {
                                     if (inWaypoint) name = text.toString()
@@ -194,6 +217,12 @@ object GpxCodec {
         runCatching {
             val normalized = raw.replace(' ', 'T')
             return Instant.parse(normalized).toEpochMilli()
+        }
+        // iOS 的 fastParseISO8601 支持不带时区的 ISO 时间，按 UTC 解释
+        runCatching {
+            val normalized = raw.replace(' ', 'T').removeSuffix("Z")
+            return LocalDateTime.parse(normalized, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                .toInstant(ZoneOffset.UTC).toEpochMilli()
         }
         return null
     }

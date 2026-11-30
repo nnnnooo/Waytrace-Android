@@ -255,15 +255,23 @@ object ChinaRegionsStore {
                 }
             }
 
-            val addedP = (foundProv - snapshot.provinces).size + (foundMuni - snapshot.municipalities).size
-            val addedC = (foundCity - snapshot.cities).size
-            val addedD = (foundDistrict - snapshot.districts).size
+            // 匹配耗时较长，期间用户可能手动点亮/取消；必须基于最新状态合并，不能用旧快照整体覆盖
+            val current = _state.value
+            fun visible(prefix: String, key: String) = "$prefix:$key" !in current.removed
+            val finalProv = foundProv.filterTo(HashSet()) { visible("p", it) }
+            val finalMuni = foundMuni.filterTo(HashSet()) { visible("m", it) }
+            val finalCity = foundCity.filterTo(HashSet()) { visible("c", it) }
+            val finalDistrict = foundDistrict.filterTo(HashSet()) { visible("d", it) }
+
+            val addedP = (finalProv - current.provinces).size + (finalMuni - current.municipalities).size
+            val addedC = (finalCity - current.cities).size
+            val addedD = (finalDistrict - current.districts).size
             if (addedP > 0 || addedC > 0 || addedD > 0) {
-                _state.value = snapshot.copy(
-                    provinces = snapshot.provinces + foundProv,
-                    municipalities = snapshot.municipalities + foundMuni,
-                    cities = snapshot.cities + foundCity,
-                    districts = snapshot.districts + foundDistrict
+                _state.value = current.copy(
+                    provinces = current.provinces + finalProv,
+                    municipalities = current.municipalities + finalMuni,
+                    cities = current.cities + finalCity,
+                    districts = current.districts + finalDistrict
                 )
                 persistLocal()
                 writeToBackupState()

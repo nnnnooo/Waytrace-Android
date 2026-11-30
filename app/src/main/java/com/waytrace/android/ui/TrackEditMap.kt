@@ -10,8 +10,10 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -329,7 +331,8 @@ class TrackEditOverlay(private val bridge: TrackEditBridge) : Overlay() {
             }
             MotionEvent.ACTION_UP -> {
                 if (!directDrag) return false
-                finishPreview(cancelled = false)
+                // 手指进入取消区时提示条已变红，松手必须真的取消，不能落库
+                finishPreview(cancelled = lastOverCancel)
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -424,7 +427,10 @@ class TrackEditOverlay(private val bridge: TrackEditBridge) : Overlay() {
         if (cancelled || index < 0) {
             previewIndex = -1
             directDrag = false
+            bridge.onOverCancel?.invoke(false)
             mapViewRef?.invalidate()
+            // 系统打断（ACTION_CANCEL）也要复位「拖动中」，否则取消卡片会一直盖住操作栏
+            bridge.onDragFinished?.invoke()
             return
         }
         val lat = previewLat
@@ -505,8 +511,11 @@ fun TrackEditMapView(
     LaunchedEffect(resetToken) {
         if (resetToken > 0) bridge.fitAll()
     }
-    LaunchedEffect(focusToken, focusIndex) {
-        val index = focusIndex
+    // 只认 focusToken：拖动按下时 onSelect 也会改 focusIndex，
+    // 若把 focusIndex 当 key 会在拖拽刚开始时把地图挪走，导致点位跳变
+    val currentFocusIndex by rememberUpdatedState(focusIndex)
+    LaunchedEffect(focusToken) {
+        val index = currentFocusIndex
         if (focusToken > 0 && index != null) bridge.centerOn(index, bridge.editable)
     }
 

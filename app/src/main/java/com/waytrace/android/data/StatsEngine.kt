@@ -137,7 +137,7 @@ object StatsEngine {
 
         val days = (stays.map { TimeX.dayStart(it.arrival) } + chunks.map { TimeX.dayStart(it.startDate) }).toSet().size
         val countries = stays.mapNotNull { it.countryCode?.uppercase()?.takeIf { c -> c.isNotBlank() } }.toSet().size
-        val cities = stays.mapNotNull { it.city?.trim()?.takeIf { c -> c.isNotBlank() && !WorldStats.isProvinceOnlyName(c) } }.toSet().size
+        val cities = stays.mapNotNull { prepareCityName(it.city) }.toSet().size
 
         return OverallStats(
             totalDistance = total,
@@ -185,10 +185,10 @@ object StatsEngine {
         val ninetyAgo = now - 90L * 86_400_000L
         val allCityFirst = LinkedHashMap<String, Long>()
         for (stay in stays.sortedBy { it.arrival }) {
-            val city = stay.city?.trim()?.takeIf { it.isNotEmpty() && !WorldStats.isProvinceOnlyName(it) } ?: continue
+            val city = prepareCityName(stay.city) ?: continue
             allCityFirst.putIfAbsent(city, stay.arrival)
         }
-        val recentCities = recentStays.mapNotNull { it.city?.trim()?.takeIf { c -> c.isNotEmpty() && !WorldStats.isProvinceOnlyName(c) } }.toSet()
+        val recentCities = recentStays.mapNotNull { prepareCityName(it.city) }.toSet()
         val newCities = allCityFirst.filter { it.value >= ninetyAgo && it.key in recentCities }.keys
         val newPlaceRatio = if (recentCities.isEmpty()) 0f else newCities.size.toFloat() / recentCities.size
 
@@ -432,11 +432,9 @@ object StatsEngine {
     fun prepareCityName(raw: String?): String? {
         val city = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (city == "未知地点") return null
+        // 台湾 Geocoder 常给「台湾省」，归一为「台湾」后保留（港澳台算有效目的地）
+        if (city == "台湾省") return "台湾"
         if (city.endsWith("省") || city.endsWith("自治区")) return null
-        if (WorldStats.isProvinceOnlyName(city)) {
-            // isProvinceOnlyName 还覆盖「特别行政区」，但港澳台需要保留
-            if (!city.endsWith("特别行政区")) return null
-        }
         return city
     }
 

@@ -107,7 +107,11 @@ fun TodayScreen(
     val totalDistance = chunks.sumOf { it.distance }
 
     val revision by Store.revision.collectAsStateWithLifecycle()
-    val todayKey = remember { TimeX.date(System.currentTimeMillis()) }
+    var todayKey by remember { mutableStateOf(TimeX.date(System.currentTimeMillis())) }
+    // App 在前台跨过零点后要刷新日期标题与回忆卡片
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        todayKey = TimeX.date(System.currentTimeMillis())
+    }
     val allStays = remember(revision) { Store.allStays() }
     val onThisDay = remember(allStays, todayKey) {
         MemoriesEngine.onThisDay(System.currentTimeMillis(), allStays)
@@ -442,7 +446,8 @@ private fun CloseChip(label: String, onClick: () -> Unit) {
 
 private fun keyOf(entry: TimelineEntry): String = when (entry) {
     is TimelineEntry.StayEntry -> "stay-${entry.stay.id}"
-    is TimelineEntry.MoveEntry -> "move-${entry.startAt}-${entry.ids.size}"
+    // ids.size 相同的两段轨迹会撞 key，导致 LazyColumn 抛 "Key was already used"
+    is TimelineEntry.MoveEntry -> "move-${entry.ids.joinToString(",")}"
 }
 
 @Composable

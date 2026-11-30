@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +105,8 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
     var marked by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var focusToken by remember { mutableStateOf(0) }
     var resetToken by remember { mutableStateOf(0) }
+    /** 编辑器本次会话里显式删除的整段轨迹；撤销只删这些，不能删后台新录的段 */
+    var deletedChunkIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     var mapOrigin by remember { mutableStateOf(Offset.Zero) }
     var cancelRoot by remember { mutableStateOf<Rect?>(null) }
@@ -233,6 +236,7 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
             val kept = points.filterIndexed { i, _ -> i !in indexes }
             if (kept.isEmpty()) {
                 Store.deleteChunk(chunkId)
+                deletedChunkIds = deletedChunkIds + chunkId
             } else if (kept.size != points.size) {
                 Store.updateChunkPoints(chunk, kept)
             }
@@ -245,9 +249,9 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
     fun undo() {
         val snapshot = undoStack.lastOrNull() ?: return
         undoStack = undoStack.dropLast(1)
-        val currentIds = chunks.map { it.id }.toSet()
-        val snapshotIds = snapshot.map { it.id }.toSet()
-        Store.restoreChunkSnapshot(snapshot, currentIds - snapshotIds)
+        // 只回滚本次编辑删掉的段；后台定位期间新增的轨迹段必须保留
+        Store.restoreChunkSnapshot(snapshot, deletedChunkIds)
+        deletedChunkIds = emptySet()
         selected = null
         marked = emptySet()
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -275,6 +279,7 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
         listExpanded = true
         isDragging = false
         isOverCancel = false
+        deletedChunkIds = emptySet()
     }
 
     fun finishEditing() {
@@ -284,6 +289,7 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
         marked = emptySet()
         selected = null
         undoStack = emptyList()
+        deletedChunkIds = emptySet()
         isDragging = false
         isOverCancel = false
         joystickHeld = false

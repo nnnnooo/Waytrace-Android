@@ -65,26 +65,25 @@ object GpxExporter {
         for (chunk in exportable(chunks)) {
             segments.addAll(splitByPrivacy(chunk.points, zones))
         }
-        if (segments.isNotEmpty()) {
+        // 每段独立一个 <trk>：外部 App 不会把断档两端自动连成横穿城市的直线（与 iOS 一致）
+        for (segment in segments) {
+            if (segment.size < 2) continue
             builder.append("\n  <trk>")
             if (!name.isNullOrBlank()) builder.append("<name>").append(escape(name)).append("</name>")
             if (!description.isNullOrBlank()) builder.append("<desc>").append(escape(description)).append("</desc>")
-            for (segment in segments) {
-                if (segment.size < 2) continue
-                builder.append("\n    <trkseg>")
-                for (point in segment) {
-                    builder.append("\n      <trkpt lat=\"")
-                        .append(point.lat)
-                        .append("\" lon=\"")
-                        .append(point.lon)
-                        .append("\"><ele>")
-                        .append(point.altitude)
-                        .append("</ele><time>")
-                        .append(TimeX.iso(point.time))
-                        .append("</time></trkpt>")
-                }
-                builder.append("\n    </trkseg>")
+            builder.append("\n    <trkseg>")
+            for (point in segment) {
+                builder.append("\n      <trkpt lat=\"")
+                    .append(point.lat)
+                    .append("\" lon=\"")
+                    .append(point.lon)
+                    .append("\"><ele>")
+                    .append(point.altitude)
+                    .append("</ele><time>")
+                    .append(TimeX.iso(point.time))
+                    .append("</time></trkpt>")
             }
+            builder.append("\n    </trkseg>")
             builder.append("\n  </trk>")
         }
 
