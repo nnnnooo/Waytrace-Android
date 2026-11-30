@@ -195,6 +195,13 @@ fun PassportScreen(onBack: () -> Unit) {
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (PassportStore.hiddenCount() > 0) {
+                    item {
+                        TextButton(onClick = { PassportStore.restoreHidden() }) {
+                            Text("恢复已隐藏的 ${PassportStore.hiddenCount()} 枚印章")
+                        }
+                    }
+                }
             }
 
             PassportTab.PROVINCE -> {

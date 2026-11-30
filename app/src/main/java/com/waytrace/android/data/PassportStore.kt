@@ -370,6 +370,13 @@ object PassportStore {
         persistOverrides()
     }
 
+    fun hiddenCount(): Int = overrides.hiddenAutoIDs.size
+
+    fun restoreHidden() {
+        overrides.hiddenAutoIDs.clear()
+        persistOverrides()
+    }
+
     fun manualStamps(): List<BorderStampRecord> = overrides.manualStamps.toList()
 
     fun addManualStamp(record: BorderStampRecord) {
