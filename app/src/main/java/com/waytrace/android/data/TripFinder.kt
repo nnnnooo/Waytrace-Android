@@ -71,7 +71,7 @@ object TripFinder {
             if (daySpan < 2 && group.size < 2) continue
 
             val alreadySaved = existingTrips.any { trip ->
-                trip.startDate <= end && (trip.endDate ?: Long.MAX_VALUE) >= start
+                trip.startDate <= end && (trip.endDate ?: System.currentTimeMillis()) >= start
             }
             if (alreadySaved) continue
 

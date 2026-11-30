@@ -127,7 +127,7 @@ fun TripsScreen(
             id = UUID.randomUUID().toString().uppercase(),
             title = item.title,
             startDate = item.startDate,
-            endDate = item.endDate,
+            endDate = item.endDate - 1,
             notes = item.cities.joinToString(" · "),
             coverEmoji = "🧳",
             activityRaw = null

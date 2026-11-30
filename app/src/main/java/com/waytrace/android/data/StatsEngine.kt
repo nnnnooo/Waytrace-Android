@@ -1,5 +1,7 @@
 package com.waytrace.android.data
 
+import com.waytrace.android.core.Geo
+import com.waytrace.android.core.LatLng
 import com.waytrace.android.core.MovementMode
 import com.waytrace.android.core.TimeX
 import java.util.Calendar
@@ -133,7 +135,7 @@ object StatsEngine {
             }
             .sortedByDescending { it.distance }
 
-        val days = stays.map { TimeX.dayStart(it.arrival) }.toSet().size
+        val days = (stays.map { TimeX.dayStart(it.arrival) } + chunks.map { TimeX.dayStart(it.startDate) }).toSet().size
         val countries = stays.mapNotNull { it.countryCode?.uppercase()?.takeIf { c -> c.isNotBlank() } }.toSet().size
         val cities = stays.mapNotNull { it.city?.trim()?.takeIf { c -> c.isNotBlank() && !WorldStats.isProvinceOnlyName(c) } }.toSet().size
 
@@ -190,8 +192,20 @@ object StatsEngine {
         val newCities = allCityFirst.filter { it.value >= ninetyAgo && it.key in recentCities }.keys
         val newPlaceRatio = if (recentCities.isEmpty()) 0f else newCities.size.toFloat() / recentCities.size
 
-        val homeMillis = recentStays.filter { it.category == com.waytrace.android.core.PlaceType.HOME }
+        var homeMillis = recentStays.filter { it.category == com.waytrace.android.core.PlaceType.HOME }
             .sumOf { it.durationMillis }
+        if (homeMillis == 0L && recentStays.isNotEmpty()) {
+            // 没有手动标注「家」时，用出现频率最高的 1km 网格估计常住点
+            val buckets = recentStays.groupBy { "${Math.round(it.lat * 100)}_${Math.round(it.lon * 100)}" }
+            val top = buckets.values.maxByOrNull { list -> list.sumOf { it.durationMillis } }
+            if (top != null) {
+                val centerLat = top.sumOf { it.lat } / top.size
+                val centerLon = top.sumOf { it.lon } / top.size
+                homeMillis = recentStays.filter {
+                    Geo.distance(LatLng(it.lat, it.lon), LatLng(centerLat, centerLon)) <= 500
+                }.sumOf { it.durationMillis }
+            }
+        }
         val totalStayMillis = recentStays.sumOf { it.durationMillis }.coerceAtLeast(1L)
         val homeRatio = (homeMillis.toDouble() / totalStayMillis).toFloat()
 
