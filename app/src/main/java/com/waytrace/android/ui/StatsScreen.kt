@@ -1,5 +1,6 @@
 package com.waytrace.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PersonPinCircle
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,7 +59,6 @@ import com.waytrace.android.data.StatsEngine
 import com.waytrace.android.data.Store
 import com.waytrace.android.data.TrackChunk
 import com.waytrace.android.data.TravellerProfile
-import com.waytrace.android.data.Trip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,7 +82,7 @@ fun StatsScreen(
     var bundle by remember { mutableStateOf<StatsBundle?>(null) }
 
     LaunchedEffect(revision) {
-        bundle = withContext(Dispatchers.Default) {
+        bundle = withContext(Dispatchers.IO) {
             val chunks = Store.allChunks()
             val stays = Store.allStays()
             val trips = Store.trips()
@@ -90,7 +97,9 @@ fun StatsScreen(
     }
 
     val data = bundle
-    var period by remember { mutableStateOf("周") }
+    val periodOptions = remember { listOf("周", "月", "年") }
+    var periodIdx by remember { mutableStateOf(0) }
+    val period = periodOptions[periodIdx]
     val periodChunks = remember(data, period) {
         val days = when (period) { "周" -> 7L; "月" -> 30L; else -> 365L }
         val from = System.currentTimeMillis() - days * 86_400_000L
@@ -99,6 +108,7 @@ fun StatsScreen(
     val periodModes = remember(periodChunks) {
         StatsEngine.overall(periodChunks, emptyList(), emptyList()).modes
     }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 30.dp)
@@ -106,30 +116,14 @@ fun StatsScreen(
         item { ScreenHeader(title = "统计", subtitle = "把里程、方式和故事摊开看看") }
 
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(Modifier.padding(3.dp)) {
-                    listOf("周", "月", "年").forEach { p ->
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(17.dp),
-                            color = if (period == p) MaterialTheme.colorScheme.primary else Color.Transparent,
-                            onClick = { period = p }
-                        ) {
-                            Text(
-                                p,
-                                fontSize = 13.sp,
-                                color = if (period == p) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
+            IosSegmentedControl(
+                options = periodOptions,
+                selectedIndex = periodIdx,
+                onSelect = { periodIdx = it }
+            )
         }
+
+        item { Spacer(Modifier.height(12.dp)) }
 
         if (data == null) {
             item {
@@ -140,195 +134,206 @@ fun StatsScreen(
         }
 
         if (data != null) {
-        val o = data.overall
-        item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF1C2B4A), Color(0xFF2A4670), Color(0xFF40688F))))
-                    .padding(18.dp)
-            ) {
-                Text("地面总里程", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        String.format(java.util.Locale.CHINA, "%.1f", o.groundDistance / 1000.0),
-                        color = Color.White,
-                        fontSize = 40.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(" km", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
-                }
-                Text(
-                    "飞行 ${String.format(java.util.Locale.CHINA, "%.0f", o.flyDistance / 1000.0)} km · " +
-                        "记录 ${o.dayCount} 天 · ${o.countryCount} 国 ${o.cityCount} 城",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 12.sp
-                )
-                o.firstDay?.let { first ->
-                    Text(
-                        "${TimeX.date(first)} 开始记录" + (o.lastDay?.let { " · 最近 ${TimeX.date(it)}" } ?: ""),
-                        color = Color.White.copy(alpha = 0.55f),
-                        fontSize = 10.sp
-                    )
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatMini("停留", "${o.stayCount}", "处", Modifier.weight(1f))
-                StatMini("旅程", "${o.tripCount}", "段", Modifier.weight(1f))
-                StatMini("城市", "${o.cityCount}", "座", Modifier.weight(1f))
-                StatMini("国家", "${o.countryCount}", "个", Modifier.weight(1f))
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer,
-                onClick = onOpenRoutes
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("🗺", fontSize = 24.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("走过的路", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("今天、本周、本月、今年，所有轨迹叠在一张地图上", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
-                onClick = onOpenYearReport
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("📖", fontSize = 24.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("年度足迹", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("这一年走了多远、去了哪里，可以分享", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(14.dp))
-            SectionTitle("出行方式分布")
-            Spacer(Modifier.height(8.dp))
-            WayCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModeDonut(periodModes, Modifier.size(132.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        periodModes.take(5).forEach { slice ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                                Dot(modeColors[slice.mode] ?: Color.Gray, 8)
-                                Spacer(Modifier.width(6.dp))
-                                Text(slice.mode.title, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                Text(
-                                    "${(slice.ratio * 100).toInt()}%",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        if (periodModes.isEmpty()) Text("还没有轨迹数据", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(14.dp))
-            SectionTitle("走过的路", "全部路线", onTrailing = onOpenRoutes)
-            Spacer(Modifier.height(8.dp))
-            WayCard(onClick = onOpenRoutes) {
-                Column {
-                    RouteArtwork(data.chunks, Modifier.fillMaxWidth().height(150.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            val o = data.overall
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF1C2B4A), Color(0xFF2A4670), Color(0xFF40688F))))
+                        .padding(18.dp)
+                ) {
+                    Text("地面总里程", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+                    Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            "${data.chunks.count { it.mode != MovementMode.FLYING }} 段轨迹 · ${o.cityCount} 座城市",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
+                            String.format(java.util.Locale.CHINA, "%.1f", o.groundDistance / 1000.0),
+                            color = Color.White,
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Text(" km", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+                    }
+                    Text(
+                        "飞行 ${String.format(java.util.Locale.CHINA, "%.0f", o.flyDistance / 1000.0)} km · " +
+                            "记录 ${o.dayCount} 天 · ${o.countryCount} 国 ${o.cityCount} 城",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 12.sp
+                    )
+                    o.firstDay?.let { first ->
+                        Text(
+                            "${TimeX.date(first)} 开始记录" + (o.lastDay?.let { " · 最近 ${TimeX.date(it)}" } ?: ""),
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
-        }
 
-        item {
-            Spacer(Modifier.height(14.dp))
-            SectionTitle("你的故事")
-            Spacer(Modifier.height(8.dp))
-            TravellerCard(data.profile, onOpenPortrait)
-        }
-
-        item {
-            Spacer(Modifier.height(14.dp))
-            SectionTitle("你的里程能走多远", "换一条路线", onTrailing = onOpenJourney)
-            Spacer(Modifier.height(8.dp))
-            JourneyCard(data.journey, onOpenJourney)
-        }
-
-        item {
-            Spacer(Modifier.height(12.dp))
-            WayCard(onClick = onOpenMilestones) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("🏅", fontSize = 24.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("里程碑", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("第一个国家、百公里徒步与更多徽章", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            item {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatMini("停留", "${o.stayCount}", "处", Modifier.weight(1f))
+                    StatMini("旅程", "${o.tripCount}", "段", Modifier.weight(1f))
+                    StatMini("城市", "${o.cityCount}", "座", Modifier.weight(1f))
+                    StatMini("国家", "${o.countryCount}", "个", Modifier.weight(1f))
                 }
             }
-        }
 
-        item {
-            Spacer(Modifier.height(10.dp))
-            WayCard(onClick = onOpenFirsts) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("✨", fontSize = 26.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("你的「第一次」", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("第一次出国、新国家、新城市与天涯海角", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item {
+                Spacer(Modifier.height(12.dp))
+                StatsEntryCard(
+                    title = "走过的路",
+                    subtitle = "今天、本周、本月、今年，所有轨迹叠在一张地图上",
+                    icon = Icons.Filled.Map,
+                    tint = Color(0xFF1D6FE0),
+                    onClick = onOpenRoutes
+                )
+            }
+            item {
+                Spacer(Modifier.height(10.dp))
+                StatsEntryCard(
+                    title = "年度足迹",
+                    subtitle = "这一年走了多远、去了哪里，可以分享",
+                    icon = Icons.Filled.AutoStories,
+                    tint = Color(0xFFC77A20),
+                    onClick = onOpenYearReport
+                )
+            }
+
+            item {
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("出行方式分布")
+                Spacer(Modifier.height(8.dp))
+                WayCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ModeDonut(periodModes, Modifier.size(132.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            periodModes.take(5).forEach { slice ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                                    Dot(modeColors[slice.mode] ?: Color.Gray, 8)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(slice.mode.title, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${(slice.ratio * 100).toInt()}%",
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (periodModes.isEmpty()) Text("还没有轨迹数据", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 }
             }
+
+            item {
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("走过的路", "全部路线", onTrailing = onOpenRoutes)
+                Spacer(Modifier.height(8.dp))
+                WayCard(onClick = onOpenRoutes) {
+                    Column {
+                        RouteArtwork(data.chunks, Modifier.fillMaxWidth().height(150.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${data.chunks.count { it.mode != MovementMode.FLYING }} 段轨迹 · ${o.cityCount} 座城市",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("你的故事")
+                Spacer(Modifier.height(8.dp))
+                TravellerCard(data.profile, onOpenPortrait)
+            }
+
+            item {
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("你的里程能走多远", "换一条路线", onTrailing = onOpenJourney)
+                Spacer(Modifier.height(8.dp))
+                JourneyCard(data.journey, onOpenJourney)
+            }
+
+            item {
+                Spacer(Modifier.height(12.dp))
+                StatsEntryCard(
+                    title = "里程碑",
+                    subtitle = "第一个国家、百公里徒步与更多徽章",
+                    icon = Icons.Filled.EmojiEvents,
+                    tint = Color(0xFFD9820B),
+                    onClick = onOpenMilestones
+                )
+            }
+
+            item {
+                Spacer(Modifier.height(10.dp))
+                StatsEntryCard(
+                    title = "你的「第一次」",
+                    subtitle = "第一次出国、新国家、新城市与天涯海角",
+                    icon = Icons.Filled.AutoAwesome,
+                    tint = Color(0xFFAF52DE),
+                    onClick = onOpenFirsts
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun StatsEntryCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    WayCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(tint.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 @Composable
 private fun StatMini(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f))
     ) {
-        Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        Text("$label $unit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
+            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text("$label $unit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -362,21 +367,35 @@ fun ModeDonut(modes: List<ModeSlice>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun TravellerCard(profile: TravellerProfile, onOpen: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     WayCard(onClick = onOpen) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.13f)),
                     contentAlignment = Alignment.Center
-                ) { Text(profile.emoji, fontSize = 24.sp) }
-                Spacer(Modifier.width(10.dp))
+                ) {
+                    Icon(
+                        Icons.Filled.PersonPinCircle,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(profile.title, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(profile.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(profile.summary, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
             }
             Spacer(Modifier.height(10.dp))
             if (profile.traits.isNotEmpty()) {
@@ -385,11 +404,11 @@ private fun TravellerCard(profile: TravellerProfile, onOpen: () -> Unit) {
                         row.forEach { trait ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Column(Modifier.padding(8.dp)) {
-                                    Text("${trait.emoji} ${trait.title}", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Column(Modifier.padding(9.dp)) {
+                                    Text(trait.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(trait.detail, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -434,11 +453,20 @@ private fun ProfileBar(label: String, ratio: Float) {
 
 @Composable
 private fun JourneyCard(progress: JourneyProgress, onOpen: () -> Unit) {
+    val routeTint = Color(0xFFFF9500)
     WayCard(onClick = onOpen) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(progress.route.emoji, fontSize = 22.sp)
-                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(routeTint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Route, contentDescription = null, tint = routeTint, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(progress.route.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(progress.route.blurb, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -481,7 +509,12 @@ private fun JourneyCard(progress: JourneyProgress, onOpen: () -> Unit) {
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
-                        Text(station.name, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                        Text(
+                            station.name,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
                     }
                 }
             }

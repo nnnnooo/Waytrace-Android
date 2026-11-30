@@ -107,11 +107,14 @@ fun PlaceRuleEditorScreen(
     var showMerge by remember { mutableStateOf(false) }
     var showIgnore by remember { mutableStateOf(false) }
 
-    // 周边 600m 内的历史停留（WGS-84），用于散点显示
-    val nearbyStays = remember(entry.id, center) {
+    // 周边 600m 内的历史停留（WGS-84），在后台线程筛选避免主线程扫全库
+    var nearbyStays by remember { mutableStateOf<List<com.waytrace.android.data.Stay>>(emptyList()) }
+    LaunchedEffect(entry.id, center) {
         val c = LatLng(center.lat, center.lon)
-        Store.allStays().filter {
-            Geo.distance(c, LatLng(it.lat, it.lon)) <= 600.0
+        nearbyStays = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Store.allStays().filter {
+                Geo.distance(c, LatLng(it.lat, it.lon)) <= 600.0
+            }
         }
     }
 

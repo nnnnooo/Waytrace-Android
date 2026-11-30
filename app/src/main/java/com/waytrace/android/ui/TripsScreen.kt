@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,12 +28,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DirectionsBike
+import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.DirectionsWalk
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Hiking
 import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,20 +57,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.waytrace.android.core.ActivityType
 import com.waytrace.android.core.Prefs
 import com.waytrace.android.core.TimeX
 import com.waytrace.android.data.DiscoveredTrip
 import com.waytrace.android.data.Store
-import com.waytrace.android.export.GpxCodec
 import com.waytrace.android.data.Trip
 import com.waytrace.android.data.TripFinder
 import com.waytrace.android.data.UserPrefsBackup
+import com.waytrace.android.export.GpxCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,7 +103,7 @@ fun TripsScreen(
 
     LaunchedEffect(revision, dismissed) {
         loading = true
-        val data = withContext(Dispatchers.Default) {
+        val data = withContext(Dispatchers.IO) {
             val allStays = Store.allStays()
             val saved = Store.trips()
             val found = TripFinder.discover(allStays, saved)
@@ -134,9 +144,11 @@ fun TripsScreen(
             coverEmoji = "🧳",
             activityRaw = null
         )
-        Store.saveTrip(trip)
-        Store.attachChunks(trip)
-        Store.refresh()
+        scope.launch(Dispatchers.IO) {
+            Store.saveTrip(trip)
+            Store.attachChunks(trip)
+            Store.refresh()
+        }
     }
 
     fun dismiss(item: DiscoveredTrip) {
@@ -169,31 +181,17 @@ fun TripsScreen(
         }
 
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(Modifier.padding(3.dp)) {
-                    listOf("旅程 ${trips.count { it.trip.activityRaw == null }}", "记录 ${trips.count { it.trip.activityRaw != null }}")
-                        .forEachIndexed { index, label ->
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(17.dp),
-                                color = if (tab == index) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                onClick = { tab = index }
-                            ) {
-                                Text(
-                                    label,
-                                    fontSize = 13.sp,
-                                    color = if (tab == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
-                }
-            }
+            IosSegmentedControl(
+                options = listOf(
+                    "旅程 ${trips.count { it.trip.activityRaw == null }}",
+                    "记录 ${trips.count { it.trip.activityRaw != null }}"
+                ),
+                selectedIndex = tab,
+                onSelect = { tab = it }
+            )
         }
+
+        item { Spacer(Modifier.height(10.dp)) }
 
         item {
             Row(
@@ -201,33 +199,52 @@ fun TripsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(0 to "全部").plus(years.map { it to "$it" }).forEach { (value, label) ->
-                    FlowChip("$label ${if (value == 0) visibleTrips.size else visibleTrips.count { TimeX.year(it.trip.startDate) == value }}", yearFilter == value) {
+                    FlowChip(
+                        "$label ${if (value == 0) visibleTrips.size else visibleTrips.count { TimeX.year(it.trip.startDate) == value }}",
+                        yearFilter == value
+                    ) {
                         yearFilter = value
                     }
                 }
             }
         }
 
+        item { Spacer(Modifier.height(12.dp)) }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                FilledTonalButton(
                     onClick = { showEditor = true },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("新建旅程")
+                    Text("新建旅程", fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
-                Button(
+                OutlinedButton(
                     onClick = { gpxImport.launch(arrayOf("*/*")) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(14.dp),
-                    enabled = !importBusy
+                    enabled = !importBusy,
+                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
                 ) {
-                    Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.FileUpload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (importBusy) "导入中…" else "导入 GPX")
+                    Text(if (importBusy) "导入中…" else "导入 GPX", fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
         }
@@ -255,7 +272,7 @@ fun TripsScreen(
             item {
                 HSpacer(20)
                 EmptyHint(
-                    emoji = "🧳",
+                    icon = Icons.Filled.Luggage,
                     title = "还没有旅程",
                     detail = "当你离开常住地 80km 以上并停留多日，这里会自动发现旅程；也可以手动新建或导入 GPX。"
                 )
@@ -266,7 +283,7 @@ fun TripsScreen(
             item {
                 HSpacer(18)
                 SectionTitle("$year 年", "${list.size} 段")
-                HSpacer(6)
+                HSpacer(8)
             }
             items(list, key = { it.trip.id }) { row ->
                 TripCard(row) { onOpenTrip(row.trip.id) }
@@ -288,27 +305,60 @@ fun TripsScreen(
             trip = null,
             onDismiss = { showEditor = false },
             onSave = { trip ->
-                Store.saveTrip(trip)
-                Store.attachChunks(trip)
                 showEditor = false
+                scope.launch(Dispatchers.IO) {
+                    Store.saveTrip(trip)
+                    Store.attachChunks(trip)
+                }
             }
         )
     }
 }
 
+private fun activityIcon(type: ActivityType?): ImageVector = when (type) {
+    ActivityType.WALKING -> Icons.Filled.DirectionsWalk
+    ActivityType.RUNNING -> Icons.Filled.DirectionsRun
+    ActivityType.HIKING -> Icons.Filled.Hiking
+    ActivityType.CYCLING -> Icons.Filled.DirectionsBike
+    null -> Icons.Filled.Luggage
+}
+
+private fun activityTint(type: ActivityType?): Color = when (type) {
+    ActivityType.WALKING -> Color(0xFF34C759)
+    ActivityType.RUNNING -> Color(0xFFFF9500)
+    ActivityType.HIKING -> Color(0xFF2E7D5B)
+    ActivityType.CYCLING -> Color(0xFF30B0C7)
+    null -> Color(0xFF1D6FE0)
+}
+
 @Composable
 private fun TripCard(row: TripRow, onClick: () -> Unit) {
     val trip = row.trip
+    val activity = ActivityType.of(trip.activityRaw)
+    val useVectorIcon = activity != null || trip.coverEmoji.isBlank() || trip.coverEmoji == "🧭" || trip.coverEmoji == "🧳"
+    val badgeTint = if (activity != null) activityTint(activity) else MaterialTheme.colorScheme.primary
+
     WayCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    .background(badgeTint.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(trip.coverEmoji.ifBlank { "🧭" }, fontSize = 22.sp)
+                if (useVectorIcon) {
+                    Icon(
+                        imageVector = if (activity != null) activityIcon(activity)
+                        else if (trip.coverEmoji == "🧳") Icons.Filled.Luggage
+                        else Icons.Filled.Explore,
+                        contentDescription = null,
+                        tint = badgeTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Text(trip.coverEmoji, fontSize = 22.sp)
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -332,7 +382,7 @@ private fun TripCard(row: TripRow, onClick: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "${TimeX.distance(row.distance)} · ${row.stayCount} 个地点" +
-                        if (trip.activityRaw != null) " · ${com.waytrace.android.core.ActivityType.of(trip.activityRaw)?.title ?: ""}" else "",
+                        if (activity != null) " · ${activity.title}" else "",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -517,9 +567,12 @@ fun TripEditorDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    com.waytrace.android.core.ActivityType.recordable.forEach { item ->
-                        FlowChip(item.emoji + " " + item.title, activity == item.raw) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActivityType.recordable.forEach { item ->
+                        FlowChip(item.title, activity == item.raw) {
                             activity = if (activity == item.raw) null else item.raw
                         }
                     }

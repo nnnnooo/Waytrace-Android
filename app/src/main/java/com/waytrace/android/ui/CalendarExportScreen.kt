@@ -71,7 +71,10 @@ fun CalendarExportScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by Store.revision.collectAsStateWithLifecycle()
-    val allStays = remember(revision) { Store.allStays() }
+    var allStays by remember { mutableStateOf<List<Stay>>(emptyList()) }
+    LaunchedEffect(revision) {
+        allStays = withContext(Dispatchers.IO) { Store.allStays() }
+    }
 
     var markerVersion by remember { mutableIntStateOf(0) }
     var mode by remember { mutableStateOf(CalendarExport.Mode.UNSYNCED) }

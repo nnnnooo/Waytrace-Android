@@ -1,11 +1,12 @@
 package com.waytrace.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,12 +21,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.waytrace.android.core.PlaceType
 import com.waytrace.android.core.TimeX
 import com.waytrace.android.data.CityStat
 import com.waytrace.android.data.CountryNames
@@ -82,7 +90,8 @@ private data class FrequentPlace(
     val name: String,
     val visits: Int,
     val latest: Long,
-    val city: String?
+    val city: String?,
+    val category: PlaceType
 )
 
 /**
@@ -122,7 +131,7 @@ fun WorldScreen(
 
     LaunchedEffect(revision) {
         loading = true
-        val data = withContext(Dispatchers.Default) {
+        val data = withContext(Dispatchers.IO) {
             val stays = Store.allStays()
             val passport = PassportStore.build(stays)
             val chinaLit = MustSeeStore.visitedMap(MustSeeCatalog.china, stays).size
@@ -131,11 +140,13 @@ fun WorldScreen(
                 .filter { it.displayName != "未知地点" }
                 .groupBy { it.displayName }
                 .map { (name, list) ->
+                    val latestStay = list.maxByOrNull { it.arrival }
                     FrequentPlace(
                         name = name,
                         visits = list.size,
-                        latest = list.maxOf { it.arrival },
-                        city = list.maxByOrNull { it.arrival }?.city
+                        latest = latestStay?.arrival ?: 0L,
+                        city = latestStay?.city,
+                        category = latestStay?.category ?: PlaceType.OTHER
                     )
                 }
                 .filter { it.visits >= 2 }
@@ -214,17 +225,27 @@ fun WorldScreen(
             subtitle = "把走过的城市与地点收进一张地图",
             trailing = {
                 IconButton(onClick = onOpenPhotoImport) {
-                    Text("📷", fontSize = 18.sp)
+                    Icon(
+                        Icons.Filled.PhotoLibrary,
+                        contentDescription = "相册导入",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
                 IconButton(onClick = onOpenSettings) {
-                    Text("⚙", fontSize = 18.sp)
+                    Icon(
+                        Icons.Filled.Settings,
+                        contentDescription = "设置",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            contentPadding = PaddingValues(
                 start = 14.dp, end = 14.dp, bottom = 28.dp
             )
         ) {
@@ -288,19 +309,37 @@ fun WorldScreen(
                 }
                 if (searchResults.isEmpty()) {
                     item {
-                        EmptyHint("🔍", "没有找到相关足迹", "支持地点名称、城市、国家或街道。")
+                        EmptyHint(
+                            icon = Icons.Filled.SearchOff,
+                            title = "没有找到相关足迹",
+                            detail = "支持地点名称、城市、国家或街道。",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 } else {
                     items(searchResults, key = { "search-${it.id}" }) { stay ->
+                        val tint = placeTypeColor(stay.category)
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 1.dp,
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { onOpenCity(stay.city ?: "未知地点") }
                         ) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("📍", fontSize = 18.sp)
+                                Box(
+                                    Modifier
+                                        .size(34.dp)
+                                        .background(tint.copy(alpha = 0.14f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        placeTypeIcon(stay.category),
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(stay.displayName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -310,11 +349,18 @@ fun WorldScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Icon(
+                                    Icons.Filled.ChevronRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                     }
                 }
+                item { Spacer(Modifier.height(8.dp)) }
             }
 
             item {
@@ -322,7 +368,7 @@ fun WorldScreen(
                     title = "护照与印章",
                     subtitle = "入境 ${passportCounts.first} · 省份 ${passportCounts.second} · 城市 ${passportCounts.third}",
                     footnote = "出入境章 · 34 省朱砂印 · 城市章",
-                    emoji = "🛂",
+                    icon = Icons.Filled.MenuBook,
                     tint = Color(0xFF8E4A3A)
                 ) { onOpenPassport() }
             }
@@ -332,7 +378,7 @@ fun WorldScreen(
                     title = "此生必去",
                     subtitle = "中国与世界，各一百处值得一去的地方",
                     footnote = "已点亮 中国 ${mustSeeCounts.first} · 世界 ${mustSeeCounts.second}",
-                    emoji = "🌌",
+                    icon = Icons.Filled.Public,
                     tint = Color(0xFF3B5B9A)
                 ) { onOpenMustSee() }
             }
@@ -342,7 +388,7 @@ fun WorldScreen(
                     title = "旅行盲盒",
                     subtitle = "不知道去哪儿？这次让它替你选。",
                     footnote = "按时间与心情，抽一张目的地登机牌",
-                    emoji = "🎁",
+                    icon = Icons.Filled.CardGiftcard,
                     tint = Color(0xFF7A4FA3)
                 ) { onOpenBlindBox() }
             }
@@ -352,7 +398,7 @@ fun WorldScreen(
                     title = "足迹地图",
                     subtitle = "地点与路线，在一张地图上重看走过的路",
                     footnote = "地图里的轨迹已按 GCJ-02 纠偏",
-                    emoji = "🗺",
+                    icon = Icons.Filled.Map,
                     tint = Color(0xFF2E7D5B)
                 ) { onOpenWorldMap() }
             }
@@ -362,7 +408,7 @@ fun WorldScreen(
                     title = "相册导入",
                     subtitle = "从本地照片里找回带位置的旧足迹",
                     footnote = "只在本地读取拍摄时间与 GPS，照片不会上传",
-                    emoji = "🖼",
+                    icon = Icons.Filled.PhotoLibrary,
                     tint = Color(0xFFC77A20)
                 ) { onOpenPhotoImport() }
             }
@@ -405,14 +451,14 @@ fun WorldScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     WorldListMode.entries.forEach { item ->
-                        MiniChip(item.title, mode == item) {
+                        FlowChip(item.title, mode == item) {
                             mode = item
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                     }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     WorldSort.entries.forEach { item ->
-                        MiniChip(item.title, sort == item) {
+                        FlowChip(item.title, sort == item) {
                             sort = item
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
@@ -431,7 +477,7 @@ fun WorldScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         CountryNames.continents.forEach { name ->
-                            MiniChip(name, continent == name) {
+                            FlowChip(name, continent == name) {
                                 continent = name
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
@@ -457,7 +503,7 @@ fun WorldScreen(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 1.dp,
+                            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { onOpenProvince(name) }
                         ) {
@@ -471,6 +517,7 @@ fun WorldScreen(
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Spacer(Modifier.width(4.dp))
                                 Icon(
                                     Icons.Filled.ChevronRight,
                                     contentDescription = null,
@@ -496,25 +543,49 @@ fun WorldScreen(
                     Spacer(Modifier.height(8.dp))
                 }
                 items(frequent.take(10), key = { "freq-${it.name}" }) { place ->
+                    val tint = placeTypeColor(place.category)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 1.dp,
+                        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { place.city?.let(onOpenCity) ?: onOpenPlaces() }
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("🏠", fontSize = 18.sp)
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .background(tint.copy(alpha = 0.14f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    placeTypeIcon(place.category),
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(place.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    place.name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     "${place.visits} 次到访 · 最近 ${TimeX.date(place.latest)}",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -557,7 +628,7 @@ private fun WorldMetric(
         modifier = modifier.height(84.dp),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
         onClick = onClick
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -578,27 +649,12 @@ private fun WorldMetric(
 }
 
 @Composable
-private fun MiniChip(title: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        onClick = onClick
-    ) {
-        Text(
-            title,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            fontSize = 12.sp,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
 private fun CountryRow(stat: CountryStat, onClick: () -> Unit) {
+    val flag = flagEmoji(stat.code)
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick
     ) {
@@ -606,10 +662,19 @@ private fun CountryRow(stat: CountryStat, onClick: () -> Unit) {
             Box(
                 Modifier
                     .size(38.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(flagEmoji(stat.code), fontSize = 18.sp)
+                if (flag == "🌐") {
+                    Icon(
+                        Icons.Filled.Public,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(flag, fontSize = 18.sp)
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -637,7 +702,7 @@ private fun CityRow(stat: CityStat, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick
     ) {
@@ -645,7 +710,7 @@ private fun CityRow(stat: CityStat, onClick: () -> Unit) {
             Box(
                 Modifier
                     .size(38.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -687,82 +752,40 @@ private fun WorldFeatureRow(
     title: String,
     subtitle: String,
     footnote: String,
-    emoji: String,
+    icon: ImageVector,
     tint: Color,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)),
         onClick = onClick
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(tint.copy(alpha = 0.14f)),
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(tint.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
-            ) { Text(emoji, fontSize = 26.sp) }
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Spacer(Modifier.height(3.dp))
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.height(2.dp))
                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(footnote, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(footnote, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Icon(Icons.Filled.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-@Composable
-private fun WorldFeature(
-    title: String,
-    subtitle: String,
-    emoji: String,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.height(78.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        onClick = onClick
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(tint.copy(alpha = 0.14f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) { Text(emoji, fontSize = 20.sp) }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(
-                    subtitle,
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/** ISO-2 → 国旗 Emoji（无对应时退回圆点） */
+/** ISO-2 → 国旗 Emoji（无对应时退回地球标识） */
 fun flagEmoji(code: String): String {
     if (code.length != 2) return "🌐"
     val upper = code.uppercase()

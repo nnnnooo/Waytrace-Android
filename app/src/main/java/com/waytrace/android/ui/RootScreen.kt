@@ -137,18 +137,25 @@ fun RootScreen() {
 
             composable("placeEditor/{entryId}") { backStackEntry ->
                 val id = backStackEntry.arguments?.getString("entryId")
-                // 按 id 从数据源重建，配置变化后仍能恢复编辑上下文
-                val entry = remember(id) {
-                    if (id == null) null else com.waytrace.android.data.PlaceIndex
-                        .build(com.waytrace.android.data.Store.allRules(), com.waytrace.android.data.Store.allStays())
-                        .firstOrNull { it.id == id }
+                // 按 id 在后台重建数据源，避免主线程扫全库，同时保留配置变化后的恢复能力
+                var loaded by remember(id) { mutableStateOf(false) }
+                var entry by remember(id) { mutableStateOf<PlaceEntry?>(null) }
+                androidx.compose.runtime.LaunchedEffect(id) {
+                    entry = if (id == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.waytrace.android.data.PlaceIndex
+                            .build(com.waytrace.android.data.Store.allRules(), com.waytrace.android.data.Store.allStays())
+                            .firstOrNull { it.id == id }
+                    }
+                    loaded = true
                 }
-                if (entry == null) {
+                if (!loaded) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
+                } else if (entry == null) {
                     androidx.compose.runtime.LaunchedEffect(Unit) { navController.popBackStack() }
                     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize())
                 } else {
                     PlaceRuleEditorScreen(
-                        entry = entry,
+                        entry = entry!!,
                         onBack = { navController.popBackStack() }
                     )
                 }
