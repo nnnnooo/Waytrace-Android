@@ -29,13 +29,13 @@ private val LightScheme = lightColorScheme(
     secondary = WayTeal,
     onSecondary = Color.White,
     tertiary = WayPurple,
-    background = Color(0xFFF7F8FA),
-    onBackground = Color(0xFF14171C),
+    background = Color(0xFFF2F2F7),
+    onBackground = Color(0xFF1C1C1E),
     surface = Color.White,
-    onSurface = Color(0xFF14171C),
-    surfaceVariant = Color(0xFFEDEFF3),
-    onSurfaceVariant = Color(0xFF5B6270),
-    outline = Color(0xFFC7CCD6)
+    onSurface = Color(0xFF1C1C1E),
+    surfaceVariant = Color(0xFFE9EBF0),
+    onSurfaceVariant = Color(0xFF6C6C70),
+    outline = Color(0xFFD1D5DE)
 )
 
 private val DarkScheme = darkColorScheme(
@@ -46,13 +46,13 @@ private val DarkScheme = darkColorScheme(
     secondary = WayTeal,
     onSecondary = Color(0xFF00363F),
     tertiary = WayPurple,
-    background = Color(0xFF0E1014),
-    onBackground = Color(0xFFE8EAEE),
-    surface = Color(0xFF171A1F),
-    onSurface = Color(0xFFE8EAEE),
-    surfaceVariant = Color(0xFF252A32),
-    onSurfaceVariant = Color(0xFFAAB2BF),
-    outline = Color(0xFF3A4049)
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF2F2F7),
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFFAEAEB2),
+    outline = Color(0xFF3A3A3C)
 )
 
 @Composable

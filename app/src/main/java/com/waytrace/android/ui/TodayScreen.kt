@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -39,9 +40,15 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -128,7 +135,11 @@ fun TodayScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         todayKey = TimeX.date(System.currentTimeMillis())
     }
-    val allStays = remember(revision) { Store.allStays() }
+    // 异步在后台读取全量停留，避免每次定位刷新在主线程扫全库掉帧
+    var allStays by remember { mutableStateOf<List<com.waytrace.android.data.Stay>>(emptyList()) }
+    LaunchedEffect(revision) {
+        allStays = withContext(Dispatchers.IO) { Store.allStays() }
+    }
     val onThisDay = remember(allStays, selectedDay) {
         MemoriesEngine.onThisDay(selectedDay, allStays)
     }
@@ -167,9 +178,12 @@ fun TodayScreen(
                         if (Prefs.stepBaselineDay != todayKey) {
                             Prefs.stepBaseline = value
                             Prefs.stepBaselineDay = todayKey
+                        } else if (value < Prefs.stepBaseline) {
+                            // 手机重启后计步传感器归零，重置基准避免全天卡在 0 步
+                            Prefs.stepBaseline = 0f
                         }
                         val base = Prefs.stepBaseline
-                        steps = if (base >= 0f && value >= base) (value - base).toInt() else 0
+                        steps = if (base >= 0f && value >= base) (value - base).toInt() else value.toInt()
                     }
                 }
                 manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
@@ -226,7 +240,7 @@ fun TodayScreen(
                         },
                         cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
                     ).show()
-                }) { Text("日", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp) }
+                }) { Icon(Icons.Filled.CalendarMonth, contentDescription = "选择日期", tint = MaterialTheme.colorScheme.primary) }
                 IconButton(onClick = onOpenSettings) {
                     Icon(Icons.Filled.Settings, contentDescription = "设置")
                 }
@@ -378,12 +392,19 @@ fun TodayScreen(
                 }
             }
         } else {
-            items(timeline, key = { keyOf(it) }) { entry ->
-                TimelineRow(
-                    entry = entry,
-                    onStayClick = onOpenStay,
-                    onMoveClick = { ids, mode -> moveDialog = ids to mode }
-                )
+            // 放在同一 Column 里让相邻时间线轨道无断层连贯衔接
+            item {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    timeline.forEachIndexed { index, entry ->
+                        TimelineRow(
+                            entry = entry,
+                            onStayClick = onOpenStay,
+                            onMoveClick = { ids, mode -> moveDialog = ids to mode },
+                            isFirst = index == 0,
+                            isLast = index == timeline.lastIndex
+                        )
+                    }
+                }
             }
         }
 
@@ -395,7 +416,8 @@ fun TodayScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedAction(
-                    text = "生成今日足迹分享卡片",
+                    text = "分享今日卡片",
+                    icon = Icons.Filled.Share,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val cities = stays.mapNotNull { it.city }.distinct().joinToString("、")
@@ -413,6 +435,7 @@ fun TodayScreen(
                 )
                 OutlinedAction(
                     text = "导出当天 GPX",
+                    icon = Icons.Filled.Download,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         val message = exportGpx(context, chunks)
@@ -610,7 +633,7 @@ private fun IosTrackingStatusCard(
 
                 paused -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("⏸", fontSize = 20.sp, color = Color(0xFFFF9500))
+                        Icon(Icons.Filled.PauseCircle, contentDescription = null, tint = Color(0xFFFF9500), modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("已暂停记录", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -627,7 +650,7 @@ private fun IosTrackingStatusCard(
 
                 !enabled -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🔴", fontSize = 20.sp)
+                        Icon(Icons.Filled.RadioButtonUnchecked, contentDescription = null, tint = Color(0xFFFF3B30), modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("想记录时再记录", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -655,7 +678,7 @@ private fun IosTrackingStatusCard(
 
                 !hasBackground -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("📍", fontSize = 20.sp)
+                        Icon(Icons.Filled.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("仅在使用时记录", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -667,10 +690,14 @@ private fun IosTrackingStatusCard(
 
                 else -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(Color(0xFF34C759), 9)
+                        Dot(if (activity == TrackActivity.STATIONARY) Color(0xFFFF9500) else Color(0xFF34C759), 9)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (activity == TrackActivity.MOVING) "正在记录 · 移动中" else "正在记录",
+                            when (activity) {
+                                TrackActivity.MOVING -> "正在记录 · 移动中"
+                                TrackActivity.STATIONARY -> "正在记录 · 静止休眠"
+                                else -> "正在记录"
+                            },
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
                             modifier = Modifier.weight(1f)
@@ -699,7 +726,7 @@ private fun IosTrackingStatusCard(
                         )
                         Box {
                             IconButton(onClick = { showPauseMenu = true }, modifier = Modifier.size(30.dp)) {
-                                Text("Ⅱ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Icon(Icons.Filled.Pause, contentDescription = "暂停记录", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                             DropdownMenu(expanded = showPauseMenu, onDismissRequest = { showPauseMenu = false }) {
                                 DropdownMenuItem(text = { Text("暂停，直到我继续") }, onClick = {
@@ -891,26 +918,32 @@ private fun PermissionCard(onGrant: () -> Unit) {
 @Composable
 private fun OutlinedAction(
     text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Download,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Icon(
-            Icons.Filled.Download,
+            icon,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
             tint = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.width(6.dp))
-        Text(text = text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1
+        )
     }
 }
 

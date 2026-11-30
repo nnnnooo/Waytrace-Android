@@ -39,27 +39,34 @@ class LocationTrackingService : Service() {
     private var listener: LocationListener? = null
     private var lastNotificationAt = 0L
     private var foregroundReady = false
+    private var isSettled = false
 
     private val tickRunnable = object : Runnable {
         override fun run() {
-            // 暂停到期后即使没有定位回调也要自动恢复，否则会一直停在 PAUSED
-            if (Prefs.pausedUntil in 1..System.currentTimeMillis()) {
+            val now = System.currentTimeMillis()
+            // 暂停到期后自动恢复定位监听
+            if (Prefs.pausedUntil in 1..now) {
                 Prefs.pausedUntil = 0L
                 TrackingHub.setPaused(0L)
                 TrackingHub.setActivity(TrackActivity.STARTING)
+                isSettled = false
+                startLocationUpdates()
                 refreshNotification(force = true)
             }
-            engine.onTick()
-            engine.persistPending()
-            // 系统冻结定位回调时主动重注册并补一次最后已知位置
-            val lastFix = TrackingHub.status.value.lastFixAt
-            if (lastFix == 0L || System.currentTimeMillis() - lastFix > 5 * 60 * 1000L) {
-                startLocationUpdates()
+            if (!Prefs.isPaused()) {
+                engine.onTick()
+                engine.persistPending()
+                // 静止满阈值后自动关连续 GPS 切入低功耗休眠，释放 WakeLock 让手机正常 Doze 省电
+                if (!isSettled && engine.isStationaryForSleep(now)) {
+                    enterSettledMode()
+                } else if (!isSettled) {
+                    val lastFix = TrackingHub.status.value.lastFixAt
+                    if (lastFix > 0L && now - lastFix > 10 * 60 * 1000L) {
+                        startLocationUpdates()
+                    }
+                }
             }
             refreshNotification(force = false)
-            // 系统可能回收 WakeLock，长距离记录要续期，否则后台定位会变稀疏
-            val lock = wakeLock
-            if (lock == null || !lock.isHeld) acquireWakeLock()
             handler.postDelayed(this, 60_000L)
         }
     }
@@ -69,9 +76,9 @@ class LocationTrackingService : Service() {
         Store.init(this)
         Prefs.init(this)
         engine = TrackingEngine(this)
+        engine.restoreOpenStay()
         engine.restorePending()
         ensureChannel()
-        acquireWakeLock()
         TrackingHub.setMode(Prefs.mode())
         TrackingHub.setEnabled(true)
         TrackingHub.setPermissions(Permissions.hasForegroundLocation(this), Permissions.hasBackgroundLocation(this))
@@ -98,6 +105,9 @@ class LocationTrackingService : Service() {
                 val until = Prefs.pausedUntil.takeIf { it > System.currentTimeMillis() }
                     ?: (System.currentTimeMillis() + 30 * 60 * 1000L)
                 Prefs.pausedUntil = until
+                isSettled = false
+                stopLocationUpdates()
+                releaseWakeLock()
                 TrackingHub.setPaused(until)
                 TrackingHub.setActivity(TrackActivity.PAUSED)
                 refreshNotification(force = true)
@@ -105,14 +115,24 @@ class LocationTrackingService : Service() {
             }
             ACTION_RESUME -> {
                 Prefs.pausedUntil = 0L
+                isSettled = false
                 TrackingHub.setPaused(0L)
-                TrackingHub.setActivity(TrackActivity.MOVING)
+                TrackingHub.setActivity(TrackActivity.STARTING)
+                startLocationUpdates()
                 refreshNotification(force = true)
                 return START_STICKY
             }
         }
 
-        startLocationUpdates()
+        if (Prefs.isPaused()) {
+            stopLocationUpdates()
+            releaseWakeLock()
+        } else if (engine.isStationaryForSleep()) {
+            enterSettledMode()
+        } else {
+            isSettled = false
+            startLocationUpdates()
+        }
         handler.removeCallbacks(tickRunnable)
         handler.postDelayed(tickRunnable, 60_000L)
         TrackingHub.setEnabled(true)
@@ -264,6 +284,21 @@ class LocationTrackingService : Service() {
 
         val callback = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                // 静止休眠态下：检测到离开停留点 > 150m 立刻唤醒连续 GPS
+                if (isSettled) {
+                    val stay = engine.currentOpenStay()
+                    val movedAway = if (stay != null) {
+                        val dist = com.waytrace.android.core.Geo.distance(
+                            com.waytrace.android.core.LatLng(stay.lat, stay.lon),
+                            com.waytrace.android.core.LatLng(location.latitude, location.longitude)
+                        )
+                        dist > 150.0 + minOf(location.accuracy.toDouble().coerceAtLeast(0.0), 40.0)
+                    } else true
+                    if (movedAway) {
+                        isSettled = false
+                        startLocationUpdates()
+                    }
+                }
                 engine.onLocation(
                     lat = location.latitude,
                     lon = location.longitude,
@@ -277,40 +312,63 @@ class LocationTrackingService : Service() {
 
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
             override fun onProviderEnabled(provider: String) {
-                // 网络/GPS 恢复后重新注册，避免系统冻结 listener 后永久不再回调
-                startLocationUpdates()
+                if (!Prefs.isPaused() && !isSettled) startLocationUpdates()
             }
             override fun onProviderDisabled(provider: String) {
                 TrackingHub.setLastError("$provider 已关闭，已切到可用定位源")
-                handler.post { startLocationUpdates() }
+                if (!Prefs.isPaused() && !isSettled) handler.post { startLocationUpdates() }
             }
         }
         listener = callback
 
         val mode = Prefs.mode()
-        val (intervalMillis, minDistance) = when (mode) {
-            TrackingMode.PRECISE -> 1_000L to 5f
+        val (intervalMillis, minDistance) = if (isSettled) {
+            180_000L to 150f
+        } else when (mode) {
+            TrackingMode.PRECISE -> 2_000L to 5f
             TrackingMode.BALANCED -> 5_000L to 20f
-            TrackingMode.BATTERY -> 60_000L to 100f
+            TrackingMode.BATTERY -> 180_000L to 150f
         }
 
-        // 先拿一次最后已知位置，避免长时间空白
-        runCatching {
-            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-            val best = providers
-                .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
-                .maxByOrNull { it.time }
-            if (best != null) callback.onLocationChanged(best)
+        if (!isSettled) {
+            // 仅在主动启动时取一次最近 5 分钟内的新鲜位置，避免反复喂陈旧坐标
+            runCatching {
+                val now = System.currentTimeMillis()
+                val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                val best = providers
+                    .mapNotNull { provider -> runCatching { manager.getLastKnownLocation(provider) }.getOrNull() }
+                    .filter { now - it.time <= 5 * 60 * 1000L }
+                    .maxByOrNull { it.time }
+                if (best != null) callback.onLocationChanged(best)
+            }
         }
 
-        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        // 静止休眠或省电模式只监听低功耗网络定位（关闭高耗电 GPS 芯片）；移动时 GPS + Network 双源监听
+        val providers = if (isSettled || mode == TrackingMode.BATTERY) {
+            listOf(LocationManager.NETWORK_PROVIDER)
+        } else {
+            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+        }
+        for (provider in providers) {
             val enabled = runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
             if (!enabled) continue
-            // GPS / Network 同时注册：室内无 GPS 时网络定位兜底，避免“一进屋就不记了”
             runCatching {
                 manager.requestLocationUpdates(provider, intervalMillis, minDistance, callback, Looper.getMainLooper())
             }
         }
+        if (isSettled || mode == TrackingMode.BATTERY) {
+            releaseWakeLock()
+        } else {
+            // 仅在移动记录阶段申请短时限 WakeLock（最长 10 分钟），避免整夜锁死 CPU 无法休眠
+            acquireTimedWakeLock(10 * 60 * 1000L)
+        }
+    }
+
+    private fun enterSettledMode() {
+        isSettled = true
+        TrackingHub.setActivity(TrackActivity.STATIONARY)
+        startLocationUpdates()
+        refreshNotification(force = true)
     }
 
     private fun stopLocationUpdates() {
@@ -322,13 +380,14 @@ class LocationTrackingService : Service() {
 
     // ------------------------------------------------------------ 其他
 
-    private fun acquireWakeLock() {
+    private fun acquireTimedWakeLock(timeoutMillis: Long) {
         runCatching {
             val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-            val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "waytrace:tracking")
-            lock.setReferenceCounted(false)
-            lock.acquire()  // 无限期，由 tickRunnable 检查并续期
-            wakeLock = lock
+            val lock = wakeLock ?: power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "waytrace:tracking").also {
+                it.setReferenceCounted(false)
+                wakeLock = it
+            }
+            lock.acquire(timeoutMillis)
         }
     }
 

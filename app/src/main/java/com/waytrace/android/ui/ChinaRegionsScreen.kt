@@ -42,7 +42,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -98,6 +100,16 @@ fun ChinaRegionsScreen(onOpenFullScreen: () -> Unit = {}) {
         loading = false
     }
 
+    // 首次进入且尚未点亮任何行政区时，自动根据已有足迹做一次静默匹配
+    LaunchedEffect(Unit) {
+        if (visited.provinces.isEmpty() && visited.cities.isEmpty() && visited.municipalities.isEmpty()) {
+            val stays = withContext(Dispatchers.IO) { Store.allStays() }
+            if (stays.isNotEmpty()) {
+                ChinaRegionsStore.autoMatch(stays)
+            }
+        }
+    }
+
     val litKeys = remember(level, visited) {
         when (level) {
             ChinaLevel.PROVINCE -> visited.provinces + visited.municipalities
@@ -134,19 +146,23 @@ fun ChinaRegionsScreen(onOpenFullScreen: () -> Unit = {}) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        // 顶部：统计 + 级别切换
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+        // 顶部：统计 + 级别切换（抬高 zIndex，彻底避免被下方 MapView 遮挡）
+        Surface(
+            modifier = Modifier.fillMaxWidth().zIndex(2f),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         visited.summary(),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { onOpenFullScreen() }) { Text("全屏", fontSize = 12.sp) }
-                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "编辑", fontSize = 12.sp) }
+                    TextButton(onClick = { onOpenFullScreen() }) { Text("全屏", fontSize = 13.sp) }
+                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "编辑", fontSize = 13.sp) }
                 }
                 Row {
                     Text(
@@ -179,7 +195,7 @@ fun ChinaRegionsScreen(onOpenFullScreen: () -> Unit = {}) {
             }
         }
 
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             ChinaLightMap(
                 regions = regions,
                 litKeys = litKeys,
@@ -376,7 +392,7 @@ private fun ChinaLightMap(
     levelRef[0] = level
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
             MapView(ctx).apply {
                 mapRef[0] = this
@@ -384,8 +400,16 @@ private fun ChinaLightMap(
                 setMultiTouchControls(true)
                 setUseDataConnection(true)
                 setTilesScaledToDpi(true)
-                controller.setZoom(4.2)
-                controller.setCenter(GeoPoint(34.5, 108.0))
+                zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+                // 等 MapView 完成首次测量后再居中到中国全境，避免未测量时视口漂移到西伯利亚
+                val chinaCenter = GeoPoint(35.8, 104.2)
+                controller.setZoom(4.3)
+                controller.setCenter(chinaCenter)
+                post {
+                    controller.setZoom(4.3)
+                    controller.setCenter(chinaCenter)
+                    invalidate()
+                }
                 val overlay = RegionOverlay(
                     onTap = { gcjLat, gcjLon ->
                         val list = regionsRef[0].orEmpty()

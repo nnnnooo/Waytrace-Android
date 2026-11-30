@@ -1,11 +1,17 @@
 package com.waytrace.android.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -28,6 +34,52 @@ data class MapLine(
     val dashed: Boolean = false,
     val widthDp: Float = 5f
 )
+
+/** 带配色与标题的停留点标注 */
+data class MapPin(
+    val pos: LatLng,
+    val colorArgb: Int = 0xFF1D6FE0.toInt(),
+    val title: String? = null
+)
+
+/** 绘制类似 iOS 的精致圆形停留标注（白描边 + 主题色圆底 + 柔和投影 + 白色圆心），彻底替换 osmdroid 默认绿色小手 */
+fun createStayPinDrawable(context: Context, colorArgb: Int, sizeDp: Float = 24f): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val px = (sizeDp * density).toInt().coerceAtLeast(32)
+    val pad = (4f * density).toInt()
+    val total = px + pad * 2
+    val bitmap = Bitmap.createBitmap(total, total, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val cx = total / 2f
+    val cy = total / 2f
+    val radius = px / 2f
+
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x33000000
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy + 1.5f * density, radius, shadowPaint)
+
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, radius, borderPaint)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = colorArgb
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, radius - 2.2f * density, fillPaint)
+
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, radius * 0.30f, dotPaint)
+
+    return BitmapDrawable(context.resources, bitmap)
+}
 
 /**
  * 高德标准瓦片（免 Key）。osmdroid 默认把 x/y/z 拼成路径，这里重写 URL 拼装，
@@ -68,17 +120,22 @@ fun OsmMapView(
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
     singleTap: ((LatLng) -> Unit)? = null,
-    focusToken: Int = 0
+    focusToken: Int = 0,
+    pins: List<MapPin> = emptyList()
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val centered = remember { AtomicBoolean(false) }
     val lastFocus = remember { AtomicInteger(0) }
+    val lastSig = remember { AtomicInteger(Int.MIN_VALUE) }
     val tapRef = remember { arrayOfNulls<((LatLng) -> Unit)>(1) }
     tapRef[0] = singleTap
     val mapRef = remember { arrayOfNulls<MapView>(1) }
+    val resolvedPins = remember(pins, markers) {
+        if (pins.isNotEmpty()) pins else markers.map { MapPin(pos = it) }
+    }
 
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
         factory = { ctx ->
             MapView(ctx).apply {
                 mapRef[0] = this
@@ -86,14 +143,25 @@ fun OsmMapView(
                 setMultiTouchControls(interactive)
                 setUseDataConnection(true)
                 setTilesScaledToDpi(true)
+                zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
                 controller.setZoom(15.5)
                 controller.setCenter(GeoPoint(39.9087, 116.3975))
+                if (interactive) {
+                    setOnTouchListener { v, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                        false
+                    }
+                }
                 overlays.add(object : org.osmdroid.views.overlay.Overlay() {
-                    override fun onSingleTapConfirmed(e: android.view.MotionEvent?, mapView: MapView?): Boolean {
+                    override fun onSingleTapConfirmed(e: MotionEvent?, mapView: MapView?): Boolean {
                         val handler = tapRef[0] ?: return false
                         if (mapView == null || e == null) return false
-                        val projection = mapView.projection
-                        val geo = projection.fromPixels(e.x.toInt(), e.y.toInt())
+                        val geo = mapView.projection.fromPixels(e.x.toInt(), e.y.toInt())
                         handler(LatLng(geo.latitude, geo.longitude))
                         return true
                     }
@@ -102,30 +170,43 @@ fun OsmMapView(
         },
         update = { view ->
             view.setMultiTouchControls(interactive)
-            // 先让旧 Overlay 走 onDetach 释放持有的 MapView 引用，再移除
-            view.overlays.filter { it is Polyline || it is Marker }.forEach { it.onDetach(view) }
-            view.overlays.removeAll { it is Polyline || it is Marker }
-            for (line in lines) {
-                if (line.points.size < 2) continue
-                val polyline = Polyline(view)
-                polyline.setPoints(line.points.map { GeoPoint(it.lat, it.lon) })
-                polyline.outlinePaint.color = line.colorArgb
-                polyline.outlinePaint.strokeWidth = line.widthDp * view.resources.displayMetrics.density
-                polyline.outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
-                polyline.outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                if (line.dashed) {
-                    polyline.outlinePaint.pathEffect = DashPathEffect(floatArrayOf(18f, 14f), 0f)
+            val sig = lines.hashCode() * 31 + resolvedPins.hashCode()
+            if (sig != lastSig.get()) {
+                lastSig.set(sig)
+                view.overlays.filter { it is Polyline || it is Marker }.forEach { it.onDetach(view) }
+                view.overlays.removeAll { it is Polyline || it is Marker }
+                for (line in lines) {
+                    if (line.points.size < 2) continue
+                    val polyline = Polyline(view)
+                    polyline.setPoints(line.points.map { GeoPoint(it.lat, it.lon) })
+                    polyline.outlinePaint.color = line.colorArgb
+                    polyline.outlinePaint.strokeWidth = line.widthDp * view.resources.displayMetrics.density
+                    polyline.outlinePaint.strokeCap = Paint.Cap.ROUND
+                    polyline.outlinePaint.strokeJoin = Paint.Join.ROUND
+                    if (line.dashed) {
+                        polyline.outlinePaint.pathEffect = DashPathEffect(floatArrayOf(18f, 14f), 0f)
+                    }
+                    view.overlays.add(polyline)
                 }
-                view.overlays.add(polyline)
-            }
-            for (point in markers) {
-                val marker = Marker(view)
-                marker.position = GeoPoint(point.lat, point.lon)
-                marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                view.overlays.add(marker)
+                val iconCache = HashMap<Int, BitmapDrawable>()
+                for (pin in resolvedPins) {
+                    val marker = Marker(view)
+                    marker.position = GeoPoint(pin.pos.lat, pin.pos.lon)
+                    marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    marker.icon = iconCache.getOrPut(pin.colorArgb) {
+                        createStayPinDrawable(view.context, pin.colorArgb)
+                    }
+                    if (!pin.title.isNullOrBlank()) {
+                        marker.title = pin.title
+                    } else {
+                        marker.infoWindow = null
+                    }
+                    view.overlays.add(marker)
+                }
+                view.invalidate()
             }
 
-            val allPoints = lines.flatMap { it.points } + markers
+            val allPoints = lines.flatMap { it.points } + resolvedPins.map { it.pos }
             if (allPoints.isNotEmpty() && (!centered.get() || focusToken != lastFocus.get())) {
                 lastFocus.set(focusToken)
                 centered.set(true)
@@ -133,20 +214,21 @@ fun OsmMapView(
                 val south = allPoints.minOf { it.lat }
                 val east = allPoints.maxOf { it.lon }
                 val west = allPoints.minOf { it.lon }
-                if (north - south < 0.0008 && east - west < 0.0008) {
-                    view.controller.setZoom(17.0)
-                    view.controller.setCenter(GeoPoint((north + south) / 2, (east + west) / 2))
-                } else {
-                    runCatching {
-                        view.zoomToBoundingBox(
-                            BoundingBox(north, east, south, west),
-                            false,
-                            90
-                        )
+                view.post {
+                    if (north - south < 0.0008 && east - west < 0.0008) {
+                        view.controller.setZoom(16.2)
+                        view.controller.setCenter(GeoPoint((north + south) / 2, (east + west) / 2))
+                    } else {
+                        runCatching {
+                            view.zoomToBoundingBox(
+                                BoundingBox(north, east, south, west),
+                                false,
+                                90
+                            )
+                        }
                     }
                 }
             }
-            view.invalidate()
         }
     )
 

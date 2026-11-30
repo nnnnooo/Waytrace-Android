@@ -37,17 +37,30 @@ object BackupManager {
             UserPrefsBackup.syncToBackup()
             // 日历导出标记：换机恢复后避免同一批停留被重复写入系统日历
             com.waytrace.android.export.CalendarExport.syncToBackupState()
-            // 关闭连接把日志落盘，再复制文件，保证拷贝出去的是完整快照
-            db.flushToDisk()
-            val file = db.databaseFile()
-            if (!file.exists()) return OpResult(false, "数据库文件不存在")
-
-            val output = context.contentResolver.openOutputStream(uri)
-                ?: return OpResult(false, "无法写入所选位置")
-            output.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
+            // 优先用 SQLite VACUUM INTO 生成独立单文件快照（不带 WAL 依赖，最安全）；低版本兜底 flushToDisk 拷贝
+            val snapshotFile = File(context.cacheDir, "waytrace-export-${System.currentTimeMillis()}.sqlite")
+            val sourceFile = try {
+                val escaped = snapshotFile.absolutePath.replace("'", "''")
+                db.writableDatabase.execSQL("VACUUM INTO '$escaped'")
+                if (snapshotFile.exists() && snapshotFile.length() > 0) snapshotFile else null
+            } catch (_: Throwable) {
+                null
+            } ?: run {
+                db.flushToDisk()
+                db.databaseFile()
             }
-            val sizeKb = file.length() / 1024
+            if (!sourceFile.exists()) return OpResult(false, "数据库文件不存在")
+
+            val sizeKb = try {
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: return OpResult(false, "无法写入所选位置")
+                output.use { out ->
+                    sourceFile.inputStream().use { input -> input.copyTo(out) }
+                }
+                sourceFile.length() / 1024
+            } finally {
+                if (sourceFile == snapshotFile) runCatching { snapshotFile.delete() }
+            }
             OpResult(true, "已导出备份（约 $sizeKb KB），可直接在 iPhone 上恢复")
         } catch (t: Throwable) {
             OpResult(false, "导出失败：${t.message ?: "未知错误"}")
@@ -156,7 +169,7 @@ object BackupManager {
                 )
                 copyTable(
                     writable, "备份状态",
-                    "INSERT OR REPLACE INTO app_backup_state (key, payload) " +
+                    "$conflict INTO app_backup_state (key, payload) " +
                         "SELECT key, payload FROM backup.app_backup_state"
                 )
                 writable.setTransactionSuccessful()

@@ -47,6 +47,8 @@ class TrackingEngine(private val context: Context) {
         private const val STAY_MIN_DWELL = 4 * 60 * 1000L
         private const val STAY_MIN_DURATION = 3 * 60 * 1000L
         private const val STAY_MERGE_GAP = 15 * 60 * 1000L
+        private const val BALANCED_SETTLE_AFTER = 4 * 60 * 1000L
+        private const val PRECISE_SETTLE_AFTER = 8 * 60 * 1000L
         private const val CHUNK_MAX_POINTS = 400
         private const val CHUNK_MAX_DURATION = 20 * 60 * 1000L
         private const val GAP_BREAK = 10 * 60 * 1000L
@@ -69,6 +71,34 @@ class TrackingEngine(private val context: Context) {
     }
 
     // ------------------------------------------------------------ 入口
+
+    /** 进程重启时恢复数据库里已有的未闭合停留，并清理异常多开的旧停留，防止出现多个「停留中」 */
+    fun restoreOpenStay() {
+        val opens = Store.db().openStays()
+        if (opens.isEmpty()) return
+        // openStays() 已按 arrival DESC 排序：保留最新的一条作为当前停留，其余历史未闭合停留全部安全闭合
+        openStay = opens.first()
+        for (i in 1 until opens.size) {
+            val stale = opens[i]
+            val nextArrival = opens[i - 1].arrival
+            val closedAt = maxOf(stale.arrival + STAY_MIN_DURATION, minOf(nextArrival, stale.arrival + 30 * 60 * 1000L))
+            Store.saveStay(stale.copy(departure = closedAt))
+        }
+    }
+
+    fun currentOpenStay(): Stay? = openStay
+
+    /** 判断当前是否已进入稳定静止状态，可供服务关闭连续 GPS 切入低功耗休眠 */
+    fun isStationaryForSleep(now: Long = System.currentTimeMillis()): Boolean {
+        val stay = openStay ?: return false
+        if (Prefs.activeTripId != null) return false
+        val threshold = when (Prefs.mode()) {
+            TrackingMode.PRECISE -> PRECISE_SETTLE_AFTER
+            TrackingMode.BALANCED -> BALANCED_SETTLE_AFTER
+            TrackingMode.BATTERY -> 0L
+        }
+        return now - stay.arrival >= threshold
+    }
 
     /** 进程被强杀后把未成段轨迹点接回来，避免“划走那段丢了” */
     fun restorePending() {
