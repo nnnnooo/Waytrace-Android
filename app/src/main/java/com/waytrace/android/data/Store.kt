@@ -95,6 +95,30 @@ object Store {
         refresh()
     }
 
+    // ------------------------------------------------------------ 轨迹点编辑
+
+    /** 用新的点列覆盖某段轨迹（轨迹点编辑器提交时调用） */
+    fun updateChunkPoints(chunk: TrackChunk, points: List<com.waytrace.android.core.TrackPoint>) {
+        db().insertChunk(chunk.withPoints(points))
+        refresh()
+    }
+
+    fun deleteChunks(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        for (id in ids) db().deleteChunk(id)
+        refresh()
+    }
+
+    /**
+     * 撤销：把整段轨迹快照写回，并删掉快照里已经不存在的新增段。
+     * 与 iOS 的 `undo()` 行为一致（先删差集，再批量回写）。
+     */
+    fun restoreChunkSnapshot(snapshot: List<TrackChunk>, deleteIds: Collection<String>) {
+        for (id in deleteIds) db().deleteChunk(id)
+        for (chunk in snapshot) db().insertChunk(chunk)
+        refresh()
+    }
+
     fun updateChunkMode(id: String, modeRaw: String) {
         db().updateChunkMode(id, modeRaw)
         refresh()

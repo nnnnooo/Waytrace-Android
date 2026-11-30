@@ -47,7 +47,6 @@ import com.waytrace.android.core.Prefs
 import com.waytrace.android.core.TrackingMode
 import com.waytrace.android.data.BackupManager
 import com.waytrace.android.data.Store
-import com.waytrace.android.export.CalendarExporter
 import com.waytrace.android.location.Permissions
 import com.waytrace.android.location.TrackingController
 import com.waytrace.android.location.TrackingHub
@@ -56,7 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val status by TrackingHub.status.collectAsStateWithLifecycle()
@@ -70,6 +69,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var calendarGranted by remember { mutableStateOf(Permissions.hasCalendar(context)) }
     var showImportDialog by remember { mutableStateOf(false) }
     var pendingMerge by remember { mutableStateOf(false) }
+    var showOnThisDay by remember { mutableStateOf(Prefs.showOnThisDay) }
 
     fun refreshPermissionStates() {
         batteryIgnored = Permissions.isIgnoringBatteryOptimizations(context)
@@ -306,13 +306,13 @@ fun SettingsScreen(onBack: () -> Unit) {
             item {
                 SectionCard(title = "导出至日历") {
                     Text(
-                        text = "把今天的停留写入系统日历，包含时段、地点与心情备注。",
+                        text = "完整版导出：范围选择、待导出预览、按类型写入不同日历、5 种标题格式与备注开关。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     ActionRow(
-                        text = if (calendarGranted) "导出今天的停留" else "授权日历并导出"
+                        text = if (calendarGranted) "打开完整版导出" else "授权日历并打开导出"
                     ) {
                         if (!calendarGranted) {
                             calendarLauncher.launch(
@@ -321,12 +321,30 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     Manifest.permission.WRITE_CALENDAR
                                 )
                             )
-                        } else {
-                            scope.launch {
-                                val message = withContext(Dispatchers.IO) { exportTodayToCalendar(context) }
-                                toast(context, message)
-                            }
                         }
+                        onOpenCalendarExport()
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "回忆") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = "显示「那年今日」", fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "在今天页展示往年同一天的停留卡片",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = showOnThisDay,
+                            onCheckedChange = {
+                                showOnThisDay = it
+                                Prefs.showOnThisDay = it
+                            }
+                        )
                     }
                 }
             }
@@ -428,14 +446,4 @@ private fun ActionRow(text: String, onClick: () -> Unit) {
 
 private fun toast(context: Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-}
-
-private fun exportTodayToCalendar(context: Context): String {
-    val stays = Store.staysOfDay(System.currentTimeMillis()).filter { it.departure != null }
-    if (stays.isEmpty()) return "今天还没有可导出的停留"
-    var success = 0
-    for (stay in stays) {
-        if (CalendarExporter.insert(context, stay)) success += 1
-    }
-    return if (success == 0) "写入日历失败，请检查日历账号是否可用" else "已写入 $success 条日程"
 }

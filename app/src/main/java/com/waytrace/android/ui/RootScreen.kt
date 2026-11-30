@@ -204,7 +204,13 @@ fun RootScreen() {
                 )
             }
             composable("settings") {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenCalendarExport = { navController.navigate("calendarExport") }
+                )
+            }
+            composable("calendarExport") {
+                CalendarExportScreen(onBack = { navController.popBackStack() })
             }
         }
     }

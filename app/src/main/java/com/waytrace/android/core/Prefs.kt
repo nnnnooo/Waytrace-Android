@@ -23,6 +23,20 @@ object Prefs {
     const val KEY_JOURNEY_ROUTE = "wt16.journey.route"
     const val KEY_PHOTOS_LOCATED_ONLY = "wt16.photos.locatedOnly"
 
+    // 日历导出（键名与 iOS CalendarExportService.Keys 对齐）
+    const val KEY_CAL_MODE = "wt16.calendar.mode"
+    const val KEY_CAL_DEFAULT = "wt16.calendar.defaultCalendarID"
+    const val KEY_CAL_BY_CATEGORY = "wt16.calendar.byCategory"
+    const val KEY_CAL_TITLE = "wt16.calendar.titleFormat"
+    const val KEY_CAL_NOTES = "wt16.calendar.includeDetailsInNotes"
+    const val KEY_CAL_UNLABELED = "wt16.calendar.includeUnlabeledStays"
+    const val KEY_CAL_EXCLUDED = "wt16.calendar.excludedCategories"
+    const val KEY_CAL_STAY_ACTION = "wt16.calendar.showActionInStayDetail"
+    const val KEY_CAL_EXPORTED = "wt16.calendar.exportedStayIDs"
+
+    /** 「久别重逢」卡片当天关闭标记（值为 yyyy-MM-dd） */
+    const val KEY_REUNION_DISMISSED = "wt16.onThisDay.dismissedReunionDay"
+
     private var prefs: SharedPreferences? = null
 
     fun init(context: Context) {
@@ -83,6 +97,50 @@ object Prefs {
     var photosLocatedOnly: Boolean
         get() = require().getBoolean(KEY_PHOTOS_LOCATED_ONLY, false)
         set(value) = require().edit().putBoolean(KEY_PHOTOS_LOCATED_ONLY, value).apply()
+
+    // ------------------------------------------------------------ 日历导出偏好
+
+    /** 单一日历 / 按类型选择（iOS 的 `wt16.calendar.mode`） */
+    var calendarAccountMode: String
+        get() = require().getString(KEY_CAL_MODE, "single") ?: "single"
+        set(value) = require().edit().putString(KEY_CAL_MODE, value).apply()
+
+    var calendarDefaultId: String
+        get() = require().getString(KEY_CAL_DEFAULT, "") ?: ""
+        set(value) = require().edit().putString(KEY_CAL_DEFAULT, value).apply()
+
+    /** 类型 raw → 系统日历 ID（JSON 字符串，与 iOS 的 [String: String] 对应） */
+    var calendarByCategoryJson: String
+        get() = require().getString(KEY_CAL_BY_CATEGORY, "") ?: ""
+        set(value) = require().edit().putString(KEY_CAL_BY_CATEGORY, value).apply()
+
+    var calendarTitleFormat: String
+        get() = require().getString(KEY_CAL_TITLE, "categoryPlace") ?: "categoryPlace"
+        set(value) = require().edit().putString(KEY_CAL_TITLE, value).apply()
+
+    var calendarIncludeNotes: Boolean
+        get() = require().getBoolean(KEY_CAL_NOTES, true)
+        set(value) = require().edit().putBoolean(KEY_CAL_NOTES, value).apply()
+
+    var calendarIncludeUnlabeled: Boolean
+        get() = require().getBoolean(KEY_CAL_UNLABELED, true)
+        set(value) = require().edit().putBoolean(KEY_CAL_UNLABELED, value).apply()
+
+    var calendarExcluded: Set<String>
+        get() = require().getStringSet(KEY_CAL_EXCLUDED, emptySet())?.toSet() ?: emptySet()
+        set(value) = require().edit().putStringSet(KEY_CAL_EXCLUDED, value).apply()
+
+    var calendarShowActionInStayDetail: Boolean
+        get() = require().getBoolean(KEY_CAL_STAY_ACTION, true)
+        set(value) = require().edit().putBoolean(KEY_CAL_STAY_ACTION, value).apply()
+
+    var calendarExportedIds: Set<String>
+        get() = require().getStringSet(KEY_CAL_EXPORTED, emptySet())?.toSet() ?: emptySet()
+        set(value) = require().edit().putStringSet(KEY_CAL_EXPORTED, value).apply()
+
+    var dismissedReunionDay: String
+        get() = require().getString(KEY_REUNION_DISMISSED, "") ?: ""
+        set(value) = require().edit().putString(KEY_REUNION_DISMISSED, value).apply()
 
     /** iOS 的 `wt16.trips.dismissedDiscovered` 是字符串数组，Android 用 StringSet 存同样的 ID */
     var dismissedTrips: Set<String>

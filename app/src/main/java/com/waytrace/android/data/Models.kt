@@ -29,6 +29,43 @@ class TrackChunk(
     val points: List<TrackPoint> get() = TrackCodec.decode(pointsData)
     val duration: Long get() = (endDate - startDate).coerceAtLeast(0L)
 
+    /**
+     * 用新的点列重建同一段轨迹：保留 id / 出行方式 / 旅程归属，
+     * 重新算距离、包围盒与起止时间。轨迹点编辑器提交时用它落库。
+     */
+    fun withPoints(points: List<TrackPoint>): TrackChunk {
+        var minLat = Double.MAX_VALUE
+        var maxLat = -Double.MAX_VALUE
+        var minLon = Double.MAX_VALUE
+        var maxLon = -Double.MAX_VALUE
+        var distance = 0.0
+        for (i in points.indices) {
+            val p = points[i]
+            if (p.lat < minLat) minLat = p.lat
+            if (p.lat > maxLat) maxLat = p.lat
+            if (p.lon < minLon) minLon = p.lon
+            if (p.lon > maxLon) maxLon = p.lon
+            if (i > 0) distance += Geo.distance(points[i - 1].coord, p.coord)
+        }
+        if (points.isEmpty()) {
+            minLat = 0.0; maxLat = 0.0; minLon = 0.0; maxLon = 0.0
+        }
+        return TrackChunk(
+            id = id,
+            startDate = points.firstOrNull()?.time ?: startDate,
+            endDate = points.lastOrNull()?.time ?: endDate,
+            distance = distance,
+            pointCount = points.size,
+            minLat = minLat,
+            maxLat = maxLat,
+            minLon = minLon,
+            maxLon = maxLon,
+            modeRaw = modeRaw,
+            tripId = tripId,
+            pointsData = TrackCodec.encode(points)
+        )
+    }
+
     companion object {
         fun fromPoints(points: List<TrackPoint>, mode: MovementMode, tripId: String? = null): TrackChunk {
             var minLat = Double.MAX_VALUE

@@ -35,6 +35,8 @@ object BackupManager {
             ChinaRegionsStore.writeToBackupState()
             // 偏好、护照印章、必去状态同样写进备份库（iOS 恢复时按同名键读取）
             UserPrefsBackup.syncToBackup()
+            // 日历导出标记：换机恢复后避免同一批停留被重复写入系统日历
+            com.waytrace.android.export.CalendarExport.syncToBackupState()
             // 关闭连接把日志落盘，再复制文件，保证拷贝出去的是完整快照
             db.flushToDisk()
             val file = db.databaseFile()
@@ -161,6 +163,7 @@ object BackupManager {
         ChinaRegionsStore.restoreFromBackupState(merge)
         // 偏好 / 护照 / 必去状态同样以备份库为准重新载入
         UserPrefsBackup.applyFromBackup()
+        com.waytrace.android.export.CalendarExport.restoreFromBackupState(merge)
         MustSeeStore.load()
         PassportStore.load()
 

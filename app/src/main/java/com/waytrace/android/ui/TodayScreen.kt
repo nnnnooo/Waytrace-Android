@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -50,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -59,6 +63,7 @@ import com.waytrace.android.core.Prefs
 import com.waytrace.android.core.TimeX
 import com.waytrace.android.core.TrackActivity
 import com.waytrace.android.core.TrackingMode
+import com.waytrace.android.data.MemoriesEngine
 import com.waytrace.android.data.Store
 import com.waytrace.android.data.TrackChunk
 import com.waytrace.android.export.GpxExporter
@@ -100,6 +105,18 @@ fun TodayScreen(
 
     val timeline = remember(chunks, stays, descending) { buildTimeline(chunks, stays, descending) }
     val totalDistance = chunks.sumOf { it.distance }
+
+    val revision by Store.revision.collectAsStateWithLifecycle()
+    val todayKey = remember { TimeX.date(System.currentTimeMillis()) }
+    val allStays = remember(revision) { Store.allStays() }
+    val onThisDay = remember(allStays, todayKey) {
+        MemoriesEngine.onThisDay(System.currentTimeMillis(), allStays)
+    }
+    val reunion = remember(allStays, stays, todayKey) {
+        MemoriesEngine.reunion(stays, allStays)
+    }
+    var dismissedReunion by remember { mutableStateOf(Prefs.dismissedReunionDay) }
+    var showOnThisDay by remember { mutableStateOf(Prefs.showOnThisDay) }
 
     LazyColumn(
         modifier = Modifier
@@ -154,6 +171,36 @@ fun TodayScreen(
                     }
                 }
             )
+        }
+
+        val reunionMoment = reunion
+        if (reunionMoment != null && dismissedReunion != todayKey) {
+            item {
+                ReunionCard(
+                    moment = reunionMoment,
+                    onClose = {
+                        dismissedReunion = todayKey
+                        Prefs.dismissedReunionDay = todayKey
+                    }
+                )
+            }
+        }
+
+        if (showOnThisDay && onThisDay.isNotEmpty()) {
+            item {
+                OnThisDaySection(
+                    memories = onThisDay,
+                    onClose = {
+                        showOnThisDay = false
+                        Prefs.showOnThisDay = false
+                        Toast.makeText(
+                            context,
+                            "已关闭「那年今日」，可在设置中重新开启",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            }
         }
 
         if (!hasLocationPermission) {
@@ -275,6 +322,120 @@ fun TodayScreen(
                 dialog.first.forEach { id -> Store.deleteChunk(id) }
                 moveDialog = null
             }
+        )
+    }
+}
+
+@Composable
+private fun ReunionCard(moment: MemoriesEngine.ReunionMoment, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFFFF9500).copy(alpha = 0.14f))
+            .padding(14.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Text("✨", fontSize = 20.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "久别重逢 · ${moment.placeName}",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "距离上次来到这里已经过去 ${moment.daysSinceLastVisit} 天" +
+                    "（上次：${TimeX.monthDay(moment.lastVisitDate)}），这是第 ${moment.totalVisits} 次到访。",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        CloseChip("关闭久别重逢提醒", onClose)
+    }
+}
+
+@Composable
+private fun OnThisDaySection(
+    memories: List<MemoriesEngine.OnThisDayMemory>,
+    onClose: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "那年今日",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            CloseChip("关闭那年今日", onClose)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(memories, key = { it.id }) { memory ->
+                OnThisDayCard(memory)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnThisDayCard(memory: MemoriesEngine.OnThisDayMemory) {
+    Column(
+        modifier = Modifier
+            .width(164.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${memory.yearsAgo} 年前",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${memory.year}",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            memory.stay.displayName,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "${TimeX.monthDay(memory.stay.arrival)} ${TimeX.time(memory.stay.arrival)}" +
+                " · ${TimeX.duration(memory.stay.durationMillis)}",
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CloseChip(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Filled.Close,
+            contentDescription = label,
+            modifier = Modifier.size(13.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

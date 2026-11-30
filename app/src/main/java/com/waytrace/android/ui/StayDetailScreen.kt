@@ -18,9 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +48,7 @@ import com.waytrace.android.core.StayMood
 import com.waytrace.android.core.TagState
 import com.waytrace.android.core.TimeX
 import com.waytrace.android.data.Store
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 @Composable
@@ -68,6 +73,9 @@ fun StayDetailScreen(stayId: String, onBack: () -> Unit) {
     var category by remember(stayId) { mutableStateOf(stay.category) }
     var mood by remember(stayId) { mutableStateOf(stay.mood) }
     var showDelete by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(
@@ -77,12 +85,49 @@ fun StayDetailScreen(stayId: String, onBack: () -> Unit) {
                 " · ${TimeX.duration(stay.durationMillis)}",
             onBack = onBack,
             trailing = {
-                IconButton(onClick = { showDelete = true }) {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = "删除停留",
-                        tint = MaterialTheme.colorScheme.error
-                    )
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            Icons.Filled.MoreVert,
+                            contentDescription = "更多操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        if (com.waytrace.android.export.CalendarExport.showActionInStayDetail) {
+                            DropdownMenuItem(
+                                text = { Text("导出到日历") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.DateRange, contentDescription = null)
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    scope.launch {
+                                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            com.waytrace.android.export.CalendarExport.exportSingle(context, stay)
+                                        }
+                                        android.widget.Toast.makeText(
+                                            context, result.second, android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("删除停留", color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            },
+                            onClick = {
+                                showMenu = false
+                                showDelete = true
+                            }
+                        )
+                    }
                 }
             }
         )
