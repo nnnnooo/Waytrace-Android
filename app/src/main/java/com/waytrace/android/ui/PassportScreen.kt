@@ -507,17 +507,42 @@ private fun CityStampView(stamp: PassportStamp, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SetCard(set: PassportSet) {
+    val measurer = rememberTextMeasurer()
     WayCard {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(set.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(
-                    if (set.complete) "已集齐" else "${set.visited.size}/${set.members.size}",
-                    fontSize = 11.sp,
-                    color = if (set.complete) Color(0xFF34C759) else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Canvas(Modifier.size(46.dp)) {
+                    val ink = if (set.complete) Color(0xFFB03A2E) else Color(0xFF5B6270)
+                    drawCircle(ink.copy(alpha = 0.18f), radius = size.minDimension / 2 - 3.dp.toPx())
+                    drawArc(
+                        color = ink,
+                        startAngle = -90f,
+                        sweepAngle = 360f * set.progress,
+                        useCenter = false,
+                        style = Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                        topLeft = Offset(3.dp.toPx(), 3.dp.toPx()),
+                        size = Size(size.width - 6.dp.toPx(), size.height - 6.dp.toPx())
+                    )
+                    drawTextCentered(
+                        measurer,
+                        "${set.visited.size}",
+                        size.height * 0.32f,
+                        ink,
+                        13.sp,
+                        true
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(set.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (set.complete) "已集齐" else "${set.visited.size}/${set.members.size}",
+                        fontSize = 11.sp,
+                        color = if (set.complete) Color(0xFF34C759) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Box(
                 Modifier
                     .fillMaxWidth()
