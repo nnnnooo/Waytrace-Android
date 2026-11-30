@@ -191,7 +191,11 @@ class TrackingEngine(private val context: Context) {
         TrackingHub.setPending(pending.size)
         if (points.size < 2) return
         if (Geo.pathLength(points) <= 15.0) return
-        Store.insertChunk(TrackChunk.fromPoints(points, modeForPoints(points)))
+        // 手动高精度记录中：轨迹打上旅程 ID，并按用户选择的徒步/跑步/骑行覆盖自动分类
+        val tripId = Prefs.activeTripId
+        val tripActivity = com.waytrace.android.core.ActivityType.of(Prefs.activeTripMode)
+        val mode = tripActivity?.movement ?: modeForPoints(points)
+        Store.insertChunk(TrackChunk.fromPoints(points, mode, tripId))
     }
 
     // ------------------------------------------------------------ 停留

@@ -291,6 +291,70 @@ class WaytraceDb private constructor(private val appContext: Context) :
         return out
     }
 
+    // ---------------------------------------------------------------- 旅程
+
+    fun allTrips(): List<Trip> {
+        val out = ArrayList<Trip>()
+        val cursor = runCatching {
+            readableDatabase.rawQuery(
+                "SELECT id, title, start_date, end_date, notes, cover_emoji, activity_raw FROM trips ORDER BY start_date DESC",
+                emptyArray()
+            )
+        }.getOrNull() ?: return out
+        cursor.use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    Trip(
+                        id = c.getString(0),
+                        title = c.getString(1) ?: "",
+                        startDate = toMillis(c.getDouble(2)),
+                        endDate = if (c.isNull(3)) null else toMillis(c.getDouble(3)),
+                        notes = c.getString(4) ?: "",
+                        coverEmoji = c.getString(5) ?: "🧭",
+                        activityRaw = if (c.isNull(6)) null else c.getString(6)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun upsertTrip(trip: Trip) {
+        val values = ContentValues().apply {
+            put("id", trip.id)
+            put("title", trip.title)
+            put("start_date", toSeconds(trip.startDate))
+            if (trip.endDate == null) putNull("end_date") else put("end_date", toSeconds(trip.endDate))
+            put("notes", trip.notes)
+            put("cover_emoji", trip.coverEmoji)
+            put("activity_raw", trip.activityRaw)
+        }
+        writableDatabase.insertWithOnConflict("trips", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** 删除旅程时一并解除轨迹关联，轨迹本身保留 */
+    fun deleteTrip(id: String) {
+        writableDatabase.delete("trips", "id = ?", arrayOf(id))
+        val values = ContentValues().apply { putNull("trip_id") }
+        writableDatabase.update("track_chunks", values, "trip_id = ?", arrayOf(id))
+    }
+
+    fun chunksForTrip(tripId: String): List<TrackChunk> {
+        val sql = """
+            SELECT id, start_date, end_date, distance, point_count, min_lat, max_lat, min_lon, max_lon,
+                   mode_raw, trip_id, points_data
+            FROM track_chunks WHERE trip_id = ? ORDER BY start_date ASC
+        """.trimIndent()
+        return queryChunks(sql, arrayOf(tripId))
+    }
+
+    fun updateChunkTrip(id: String, tripId: String?) {
+        val values = ContentValues().apply {
+            if (tripId == null) putNull("trip_id") else put("trip_id", tripId)
+        }
+        writableDatabase.update("track_chunks", values, "id = ?", arrayOf(id))
+    }
+
     // ---------------------------------------------------------------- 地点规则
 
     fun activeRules(): List<PlaceRule> = queryRules("WHERE is_active = 1")

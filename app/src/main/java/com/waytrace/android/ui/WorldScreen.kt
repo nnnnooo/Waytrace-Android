@@ -80,7 +80,9 @@ fun WorldScreen(
     onOpenCountry: (String) -> Unit,
     onOpenCity: (String) -> Unit,
     onOpenProvince: (String) -> Unit,
-    onOpenPlaces: () -> Unit
+    onOpenPlaces: () -> Unit,
+    onOpenPassport: () -> Unit,
+    onOpenMustSee: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val revision by Store.revision.collectAsStateWithLifecycle()
@@ -210,6 +212,27 @@ fun WorldScreen(
             }
 
             item { Spacer(Modifier.height(16.dp)) }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WorldFeature(
+                        title = "护照与印章",
+                        subtitle = "出入境章 · 省印 · 城市章",
+                        emoji = "🛂",
+                        tint = Color(0xFF8E4A3A),
+                        modifier = Modifier.weight(1f)
+                    ) { onOpenPassport() }
+                    WorldFeature(
+                        title = "此生必去",
+                        subtitle = "中国 100 · 世界 100",
+                        emoji = "🌌",
+                        tint = Color(0xFF3B5B9A),
+                        modifier = Modifier.weight(1f)
+                    ) { onOpenMustSee() }
+                }
+            }
+
+            item { Spacer(Modifier.height(12.dp)) }
 
             // 搜索
             item {
@@ -475,6 +498,50 @@ private fun CityRow(stat: CityStat, onClick: () -> Unit) {
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorldFeature(
+    title: String,
+    subtitle: String,
+    emoji: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.height(78.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        onClick = onClick
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(tint.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { Text(emoji, fontSize = 20.sp) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(
+                    subtitle,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

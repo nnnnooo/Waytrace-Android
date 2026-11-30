@@ -12,8 +12,8 @@ android {
         applicationId = "com.waytrace.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -56,7 +56,7 @@ android {
 
     // assets 里带了 26MB 的 ChinaGeoJSON，禁止压缩可避免 CI 端 aapt2 反复解压耗时
     androidResources {
-        noCompress += listOf("json", "sqlite", "db")
+        noCompress += listOf("json", "sqlite", "db", "heic")
     }
 }
 

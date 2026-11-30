@@ -93,8 +93,18 @@ fun RootScreen() {
                     onOpenCountry = { code -> navController.navigate("country/${Uri.encode(code)}") },
                     onOpenCity = { name -> navController.navigate("city/${Uri.encode(name)}") },
                     onOpenProvince = { name -> navController.navigate("province/${Uri.encode(name)}") },
-                    onOpenPlaces = { navController.navigate("placesManage") }
+                    onOpenPlaces = { navController.navigate("placesManage") },
+                    onOpenPassport = { navController.navigate("passport") },
+                    onOpenMustSee = { navController.navigate("mustsee") }
                 )
+            }
+
+            composable("passport") {
+                PassportScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("mustsee") {
+                MustSeeScreen(onBack = { navController.popBackStack() })
             }
 
             composable("placesManage") {
@@ -153,18 +163,36 @@ fun RootScreen() {
             }
 
             composable("trips") {
-                PlaceholderScreen(
-                    title = "旅程",
-                    emoji = "🧳",
-                    description = "自动发现的多日旅程与行程封面，Phase 3 上线"
+                TripsScreen(onOpenTrip = { id -> navController.navigate("trip/${Uri.encode(id)}") })
+            }
+
+            composable("trip/{tripId}") { entry ->
+                val id = Uri.decode(entry.arguments?.getString("tripId") ?: "")
+                TripDetailScreen(
+                    tripId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenStay = { stayId -> navController.navigate("stay/$stayId") }
                 )
             }
+
             composable("stats") {
-                PlaceholderScreen(
-                    title = "统计",
-                    emoji = "📊",
-                    description = "里程、停留时长、出行方式占比等年度回顾，Phase 3 上线"
+                StatsScreen(
+                    onOpenRoutes = { navController.navigate("routes") },
+                    onOpenJourney = { navController.navigate("journey") },
+                    onOpenFirsts = { navController.navigate("firsts") }
                 )
+            }
+
+            composable("routes") {
+                AllRoutesScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("journey") {
+                JourneyRouteScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("firsts") {
+                FirstsScreen(onBack = { navController.popBackStack() })
             }
             composable("map") {
                 FullScreenMapScreen(onBack = { navController.popBackStack() })

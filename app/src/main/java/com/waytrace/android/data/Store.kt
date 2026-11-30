@@ -4,6 +4,7 @@ import android.content.Context
 import com.waytrace.android.core.Geo
 import com.waytrace.android.core.LatLng
 import com.waytrace.android.core.PlaceType
+import com.waytrace.android.core.Prefs
 import com.waytrace.android.core.TagState
 import com.waytrace.android.core.TimeX
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +119,48 @@ object Store {
             lon = lon,
             sampleCount = sampleCount
         )
+    }
+
+    // ------------------------------------------------------------ 旅程
+
+    fun trips(): List<Trip> = db().allTrips()
+
+    fun trip(id: String): Trip? = db().allTrips().firstOrNull { it.id == id }
+
+    fun saveTrip(trip: Trip): Trip {
+        db().upsertTrip(trip)
+        refresh()
+        return trip
+    }
+
+    fun deleteTrip(id: String) {
+        if (Prefs.activeTripId == id) {
+            Prefs.activeTripId = null
+            Prefs.activeTripMode = null
+        }
+        db().deleteTrip(id)
+        refresh()
+    }
+
+    /** 旅程区间内的轨迹：优先取 trip_id 关联，其次按时间重叠兜底（兼容 iOS 老数据） */
+    fun chunksForTrip(trip: Trip): List<TrackChunk> {
+        val tagged = db().chunksForTrip(trip.id)
+        if (tagged.isNotEmpty()) return tagged
+        val end = trip.endDate ?: Long.MAX_VALUE
+        return db().chunksBetween(trip.startDate, end)
+    }
+
+    fun staysForTrip(trip: Trip): List<Stay> {
+        val end = trip.endDate ?: Long.MAX_VALUE
+        return db().staysBetween(trip.startDate, end)
+    }
+
+    /** 保存旅程时把区间内尚未归属的轨迹挂到该旅程，iOS 端按 trip_id 也能读到 */
+    fun attachChunks(trip: Trip) {
+        val end = trip.endDate ?: System.currentTimeMillis()
+        for (chunk in db().chunksBetween(trip.startDate, end)) {
+            if (chunk.tripId == null) db().updateChunkTrip(chunk.id, trip.id)
+        }
     }
 
     // ------------------------------------------------------------ 地点规则

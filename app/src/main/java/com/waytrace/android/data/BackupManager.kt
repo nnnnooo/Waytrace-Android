@@ -33,6 +33,8 @@ object BackupManager {
             )
             // 省市县点亮状态一并写进 app_backup_state，iOS 读同一把键即可还原
             ChinaRegionsStore.writeToBackupState()
+            // 偏好、护照印章、必去状态同样写进备份库（iOS 恢复时按同名键读取）
+            UserPrefsBackup.syncToBackup()
             // 关闭连接把日志落盘，再复制文件，保证拷贝出去的是完整快照
             db.flushToDisk()
             val file = db.databaseFile()
@@ -157,6 +159,10 @@ object BackupManager {
         Store.refresh()
         // 备份里若带省市县数据，按同一模式恢复（iOS 的 china_regions 键）
         ChinaRegionsStore.restoreFromBackupState(merge)
+        // 偏好 / 护照 / 必去状态同样以备份库为准重新载入
+        UserPrefsBackup.applyFromBackup()
+        MustSeeStore.load()
+        PassportStore.load()
 
         val mode = if (merge) "合并" else "覆盖"
         return OpResult(

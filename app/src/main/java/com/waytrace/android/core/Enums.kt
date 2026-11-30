@@ -112,6 +112,20 @@ enum class TrackingMode(val key: String, val title: String, val subtitle: String
     }
 }
 
+/** 旅程活动类型，raw 与 iOS `ActivityType` 一致 */
+enum class ActivityType(val raw: String, val title: String, val emoji: String, val movement: MovementMode) {
+    HIKING("hiking", "徒步", "🥾", MovementMode.WALKING),
+    WALKING("walking", "步行", "🚶", MovementMode.WALKING),
+    RUNNING("running", "跑步", "🏃", MovementMode.RUNNING),
+    CYCLING("cycling", "骑行", "🚴", MovementMode.CYCLING);
+
+    companion object {
+        fun of(raw: String?): ActivityType? = entries.firstOrNull { it.raw == raw }
+
+        val recordable = listOf(HIKING, WALKING, RUNNING, CYCLING)
+    }
+}
+
 /** 记录状态 */
 enum class TrackActivity(val title: String) {
     OFF("未开启自动记录"),

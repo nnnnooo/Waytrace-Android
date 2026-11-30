@@ -12,7 +12,8 @@ import com.waytrace.android.data.TrackChunk
  * - 跳过地铁段
  * - 跳过非飞行模式下「两点断档补线」（距离 ≥ 800m 或全点精度 ≥ 500）
  * - 飞行轨迹保留
- * - 每段独立 <trk><trkseg>，坐标输出原始 WGS-84
+ * - 每个有效 TrackChunk 输出为独立的 `<trkseg>`，共用一个 `<trk>`
+ * - 坐标直接输出 WGS-84（数据库里就是原始坐标，不做 GCJ-02 纠偏）
  */
 object GpxExporter {
 
@@ -32,11 +33,20 @@ object GpxExporter {
     fun build(
         chunks: List<TrackChunk>,
         stays: List<Stay> = emptyList(),
-        zones: List<PrivacyZone> = emptyList()
+        zones: List<PrivacyZone> = emptyList(),
+        name: String? = null,
+        description: String? = null,
+        now: Long = System.currentTimeMillis()
     ): String {
         val builder = StringBuilder()
         builder.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         builder.append("<gpx version=\"1.1\" creator=\"Waytrace\" xmlns=\"http://www.topografix.com/GPX/1/1\">")
+        if (!name.isNullOrBlank() || !description.isNullOrBlank()) {
+            builder.append("\n  <metadata>")
+            if (!name.isNullOrBlank()) builder.append("<name>").append(escape(name)).append("</name>")
+            if (!description.isNullOrBlank()) builder.append("<desc>").append(escape(description)).append("</desc>")
+            builder.append("<time>").append(TimeX.iso(now)).append("</time></metadata>")
+        }
 
         for (stay in stays) {
             if (zones.any { it.contains(stay.lat, stay.lon) }) continue
@@ -51,14 +61,19 @@ object GpxExporter {
                 .append("</name></wpt>")
         }
 
+        val segments = ArrayList<List<TrackPoint>>()
         for (chunk in exportable(chunks)) {
-            for (segment in splitByPrivacy(chunk.points, zones)) {
+            segments.addAll(splitByPrivacy(chunk.points, zones))
+        }
+        if (segments.isNotEmpty()) {
+            builder.append("\n  <trk>")
+            if (!name.isNullOrBlank()) builder.append("<name>").append(escape(name)).append("</name>")
+            if (!description.isNullOrBlank()) builder.append("<desc>").append(escape(description)).append("</desc>")
+            for (segment in segments) {
                 if (segment.size < 2) continue
-                builder.append("\n  <trk><name>")
-                    .append(escape(chunk.mode.title))
-                    .append("</name><trkseg>")
+                builder.append("\n    <trkseg>")
                 for (point in segment) {
-                    builder.append("\n    <trkpt lat=\"")
+                    builder.append("\n      <trkpt lat=\"")
                         .append(point.lat)
                         .append("\" lon=\"")
                         .append(point.lon)
@@ -68,8 +83,9 @@ object GpxExporter {
                         .append(TimeX.iso(point.time))
                         .append("</time></trkpt>")
                 }
-                builder.append("\n  </trkseg></trk>")
+                builder.append("\n    </trkseg>")
             }
+            builder.append("\n  </trk>")
         }
 
         builder.append("\n</gpx>\n")

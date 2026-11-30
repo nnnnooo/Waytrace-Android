@@ -5,7 +5,7 @@
 - 语言 / UI：Kotlin + Jetpack Compose（Material 3）
 - 最低系统：Android 8.0（API 26），targetSdk 35
 - 包名：`com.waytrace.android`
-- 当前版本：`1.0.0`（versionCode 1）
+- 当前版本：`1.2.0`（versionCode 3）
 - 地图：osmdroid + 高德标准瓦片（免 Key，零配置跑通）；地图已封装在 `ui/OsmMap.kt`，后续替换成高德官方 SDK 只改这一个文件
 
 ## 构建
@@ -47,8 +47,8 @@ app/src/main/java/com/waytrace/android/
 ├── core/       坐标转换、Geo 计算、枚举（rawValue 与 iOS 对齐）、TrackCodec、时间与偏好
 ├── data/       SQLiteOpenHelper、模型、Store（StateFlow 单一数据源）、备份导出/恢复
 ├── location/   TrackingEngine（跳点过滤/停留聚合/切片）、前台服务、逆地理、国界兜底
-├── export/     GPX 导出、系统日历导出
-└── ui/         Compose 页面：今天 / 全屏地图 / 停留详情 / 设置 / 占位页
+├── export/     GPX 导入（GpxCodec）/ 导出（GpxExporter）、系统日历导出
+└── ui/         Compose 页面：今天 / 足迹 / 省市县 / 旅程 / 统计 / 护照 / 此生必去 / 第一次
 app/src/main/assets/   CountryBorders.json（离线国界）+ ChinaGeoJSON/（Phase 2 省市县用）
 ```
 
@@ -66,15 +66,35 @@ app/src/main/assets/   CountryBorders.json（离线国界）+ ChinaGeoJSON/（Ph
 - 设置页：自动记录、精度模式、权限与电池优化引导、备份导出 / 合并恢复 / 覆盖恢复、
   导出至系统日历
 
-## Phase 2 计划
+## Phase 2 已实现
 
-- 足迹 / 省市县 / 旅程 / 统计四个页面
+- 省市县点亮地图（单个 Overlay 自绘 + 视口裁剪，zoom < 7 跳过县）+ GitHub 双向同步
+- 地点管理与自定义类型、足迹 / 国家 / 省 / 市详情页
+- 版本 1.1.0
+
+## Phase 3 已实现（1.2.0）
+
+- **旅程**：扫描 stays 自动发现「离开常住地 80km 以上的多日行程」，收入 / 忽略（`user_prefs.dismissedTrips`）；
+  手动新建 / 编辑 / 删除；徒步 / 跑步 / 骑行手动高精度记录（轨迹带 `trip_id`，模式覆盖自动分类）；
+  详情页路线地图、停留、里程时长、备注；GPX 导入（流式解析 + 停留聚簇）与单日 / 旅程共用导出
+- **护照与印章**：4 种封面（酒红 / 藏青 / 墨绿 / 夜黑），Canvas 出入境章、34 省朱砂印、城市纪念章、
+  套章进度；读写 `app_backup_state.border_overrides` / `visas`
+- **此生必去**：中国 100 + 世界 100，HEIC 原图随包（API 28+ `ImageDecoder`，低版本渐变占位）；
+  按 stays 自动点亮、手动点亮、想去；夜空星图 + 100 格进度；读写 `must_see`
+- **统计**：总里程 / 天数 / 方式分布 / 走过的路全历史地图（时间 + 方式筛选）、旅人画像、
+  京杭大运河 / 318 / 丝绸之路 / 66 号公路的里程换算
+- **第一次**：按年份倒序；新城市过滤「省 / 自治区 / 未知地点」兜底名（直辖市与港澳台保留）；
+  相册匹配严格按日期 + 坐标（城市 50km / 必去 15km / 国家 200km，无 GPS 仅 ±30 分钟），
+  一张照片只给一条「第一次」；天涯海角四至罗盘
+
+## 后续可做
+
 - LZFSE 编码（与 iOS 体积对齐）、隐私区域脱敏
 - 轨迹回放、分享卡片、地图点选新增停留
 
 ## 已知取舍
 
-- `assets/ChinaGeoJSON/` 有 26 MB，Phase 1 实际未用到，会让 APK 偏大（约 30 MB）。
-  确认 Phase 2 方案后可以改成按需下发或只留省级文件。
+- `assets/ChinaGeoJSON/` 26 MB + `assets/MustSee/` 24 MB HEIC（400 张：原图 + 缩略图），
+  debug APK 约 69 MB。HEIC 已加入 `noCompress`，保证 `ImageDecoder.createSource` 能按文件描述符读取。
 - debug 包沿用 `com.waytrace.android` 作为 applicationId（按需求不追加 `.debug`），
   `FileProvider` authority 取 `packageName + ".fileprovider"`。
