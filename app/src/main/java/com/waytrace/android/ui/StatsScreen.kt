@@ -65,8 +65,11 @@ private class StatsBundle(
 @Composable
 fun StatsScreen(
     onOpenRoutes: () -> Unit,
+    onOpenYearReport: () -> Unit,
     onOpenJourney: () -> Unit,
-    onOpenFirsts: () -> Unit
+    onOpenFirsts: () -> Unit,
+    onOpenPortrait: () -> Unit,
+    onOpenMilestones: () -> Unit
 ) {
     val revision by Store.revision.collectAsStateWithLifecycle()
     var bundle by remember { mutableStateOf<StatsBundle?>(null) }
@@ -87,11 +90,46 @@ fun StatsScreen(
     }
 
     val data = bundle
+    var period by remember { mutableStateOf("周") }
+    val periodChunks = remember(data, period) {
+        val days = when (period) { "周" -> 7L; "月" -> 30L; else -> 365L }
+        val from = System.currentTimeMillis() - days * 86_400_000L
+        data?.chunks?.filter { it.startDate >= from } ?: emptyList()
+    }
+    val periodModes = remember(periodChunks) {
+        StatsEngine.overall(periodChunks, emptyList(), emptyList()).modes
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 30.dp)
     ) {
         item { ScreenHeader(title = "统计", subtitle = "把里程、方式和故事摊开看看") }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(Modifier.padding(3.dp)) {
+                    listOf("周", "月", "年").forEach { p ->
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(17.dp),
+                            color = if (period == p) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            onClick = { period = p }
+                        ) {
+                            Text(
+                                p,
+                                fontSize = 13.sp,
+                                color = if (period == p) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         if (data == null) {
             item {
@@ -148,15 +186,54 @@ fun StatsScreen(
         }
 
         item {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer,
+                onClick = onOpenRoutes
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("🗺", fontSize = 24.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("走过的路", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("今天、本周、本月、今年，所有轨迹叠在一张地图上", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer,
+                onClick = onOpenYearReport
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("📖", fontSize = 24.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("年度足迹", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("这一年走了多远、去了哪里，可以分享", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        item {
             Spacer(Modifier.height(14.dp))
             SectionTitle("出行方式分布")
             Spacer(Modifier.height(8.dp))
             WayCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ModeDonut(o.modes, Modifier.size(132.dp))
+                    ModeDonut(periodModes, Modifier.size(132.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        o.modes.take(5).forEach { slice ->
+                        periodModes.take(5).forEach { slice ->
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
                                 Dot(modeColors[slice.mode] ?: Color.Gray, 8)
                                 Spacer(Modifier.width(6.dp))
@@ -168,7 +245,7 @@ fun StatsScreen(
                                 )
                             }
                         }
-                        if (o.modes.isEmpty()) Text("还没有轨迹数据", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (periodModes.isEmpty()) Text("还没有轨迹数据", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -197,9 +274,9 @@ fun StatsScreen(
 
         item {
             Spacer(Modifier.height(14.dp))
-            SectionTitle("旅人画像", "过去一年")
+            SectionTitle("你的故事")
             Spacer(Modifier.height(8.dp))
-            TravellerCard(data.profile)
+            TravellerCard(data.profile, onOpenPortrait)
         }
 
         item {
@@ -210,7 +287,22 @@ fun StatsScreen(
         }
 
         item {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
+            WayCard(onClick = onOpenMilestones) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🏅", fontSize = 24.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("里程碑", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("第一个国家、百公里徒步与更多徽章", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(10.dp))
             WayCard(onClick = onOpenFirsts) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("✨", fontSize = 26.sp)
@@ -269,8 +361,8 @@ fun ModeDonut(modes: List<ModeSlice>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TravellerCard(profile: TravellerProfile) {
-    WayCard {
+private fun TravellerCard(profile: TravellerProfile, onOpen: () -> Unit) {
+    WayCard(onClick = onOpen) {
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(

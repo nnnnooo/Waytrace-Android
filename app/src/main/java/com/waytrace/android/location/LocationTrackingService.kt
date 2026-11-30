@@ -38,10 +38,24 @@ class LocationTrackingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var listener: LocationListener? = null
     private var lastNotificationAt = 0L
+    private var foregroundReady = false
 
     private val tickRunnable = object : Runnable {
         override fun run() {
+            // 暂停到期后即使没有定位回调也要自动恢复，否则会一直停在 PAUSED
+            if (Prefs.pausedUntil in 1..System.currentTimeMillis()) {
+                Prefs.pausedUntil = 0L
+                TrackingHub.setPaused(0L)
+                TrackingHub.setActivity(TrackActivity.STARTING)
+                refreshNotification(force = true)
+            }
             engine.onTick()
+            engine.persistPending()
+            // 系统冻结定位回调时主动重注册并补一次最后已知位置
+            val lastFix = TrackingHub.status.value.lastFixAt
+            if (lastFix == 0L || System.currentTimeMillis() - lastFix > 5 * 60 * 1000L) {
+                startLocationUpdates()
+            }
             refreshNotification(force = false)
             // 系统可能回收 WakeLock，长距离记录要续期，否则后台定位会变稀疏
             val lock = wakeLock
@@ -55,20 +69,32 @@ class LocationTrackingService : Service() {
         Store.init(this)
         Prefs.init(this)
         engine = TrackingEngine(this)
+        engine.restorePending()
         ensureChannel()
         acquireWakeLock()
         TrackingHub.setMode(Prefs.mode())
         TrackingHub.setEnabled(true)
+        TrackingHub.setPermissions(Permissions.hasForegroundLocation(this), Permissions.hasBackgroundLocation(this))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopEverything()
+            return START_NOT_STICKY
+        }
+
+        // 任何 action（含通知上的暂停/恢复）都必须先完成前台化，否则 5 秒内会被系统杀掉
+        if (!foregroundReady && !startForegroundSafely()) {
+            Prefs.enabled = false
+            TrackingHub.setEnabled(false)
+            engine.shutdown()
+            stopLocationUpdates()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopEverything()
-                return START_NOT_STICKY
-            }
             ACTION_PAUSE -> {
-                // 尊重 TrackingController.pause(minutes) 写入的时长，不要再硬编码覆盖成 30 分钟
                 val until = Prefs.pausedUntil.takeIf { it > System.currentTimeMillis() }
                     ?: (System.currentTimeMillis() + 30 * 60 * 1000L)
                 Prefs.pausedUntil = until
@@ -86,11 +112,6 @@ class LocationTrackingService : Service() {
             }
         }
 
-        val started = startForegroundSafely()
-        if (!started) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         startLocationUpdates()
         handler.removeCallbacks(tickRunnable)
         handler.postDelayed(tickRunnable, 60_000L)
@@ -103,6 +124,20 @@ class LocationTrackingService : Service() {
             TrackingHub.setActivity(TrackActivity.STARTING)
         }
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // 用户从最近任务划走时立刻重新拉起，避免“划走即停”
+        if (Prefs.enabled || Prefs.activeTripId != null) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(Intent(this, LocationTrackingService::class.java).setAction(ACTION_START))
+                } else {
+                    startService(Intent(this, LocationTrackingService::class.java).setAction(ACTION_START))
+                }
+            }
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -125,10 +160,10 @@ class LocationTrackingService : Service() {
         val channel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.notif_channel_tracking),
-            NotificationManager.IMPORTANCE_MIN
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = getString(R.string.notif_channel_tracking_desc)
-            setShowBadge(false)
+            setShowBadge(true)
             enableVibration(false)
             enableLights(false)
         }
@@ -143,10 +178,18 @@ class LocationTrackingService : Service() {
                 0
             }
             ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+            foregroundReady = true
+            TrackingHub.setLastError("")
             true
         } catch (t: Throwable) {
-            // 没有定位/前台服务权限时直接退出，交由设置页引导用户授权
-            TrackingHub.reset()
+            // 权限不足/后台启动被拒时不能留下“开关还开着但服务已死”的假状态
+            val reason = when {
+                !Permissions.hasForegroundLocation(this) -> "缺少定位权限，记录已停止"
+                !Permissions.hasBackgroundLocation(this) -> "缺少后台定位权限，锁屏后可能停止"
+                !Permissions.hasNotification(this) -> "缺少通知权限，前台服务无法常驻"
+                else -> "系统拒绝后台定位服务：${t.javaClass.simpleName}"
+            }
+            TrackingHub.setLastError(reason)
             false
         }
     }
@@ -179,7 +222,7 @@ class LocationTrackingService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentIntent)
 
@@ -233,8 +276,14 @@ class LocationTrackingService : Service() {
             }
 
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-            override fun onProviderEnabled(provider: String) {}
-            override fun onProviderDisabled(provider: String) {}
+            override fun onProviderEnabled(provider: String) {
+                // 网络/GPS 恢复后重新注册，避免系统冻结 listener 后永久不再回调
+                startLocationUpdates()
+            }
+            override fun onProviderDisabled(provider: String) {
+                TrackingHub.setLastError("$provider 已关闭，已切到可用定位源")
+                handler.post { startLocationUpdates() }
+            }
         }
         listener = callback
 
@@ -242,7 +291,7 @@ class LocationTrackingService : Service() {
         val (intervalMillis, minDistance) = when (mode) {
             TrackingMode.PRECISE -> 1_000L to 5f
             TrackingMode.BALANCED -> 5_000L to 20f
-            TrackingMode.BATTERY -> 600_000L to 100f
+            TrackingMode.BATTERY -> 60_000L to 100f
         }
 
         // 先拿一次最后已知位置，避免长时间空白
@@ -257,10 +306,7 @@ class LocationTrackingService : Service() {
         for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
             val enabled = runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
             if (!enabled) continue
-            if (mode != TrackingMode.PRECISE && provider == LocationManager.NETWORK_PROVIDER && mode == TrackingMode.BALANCED) {
-                // 均衡模式只用 GPS，省电靠降频
-                continue
-            }
+            // GPS / Network 同时注册：室内无 GPS 时网络定位兜底，避免“一进屋就不记了”
             runCatching {
                 manager.requestLocationUpdates(provider, intervalMillis, minDistance, callback, Looper.getMainLooper())
             }
@@ -305,7 +351,7 @@ class LocationTrackingService : Service() {
     }
 
     companion object {
-        const val CHANNEL_ID = "waytrace_tracking"
+        const val CHANNEL_ID = "waytrace_tracking_v2"
         const val NOTIFICATION_ID = 1001
 
         const val ACTION_START = "com.waytrace.android.action.START"
@@ -323,9 +369,9 @@ class LocationTrackingService : Service() {
         }
 
         fun stop(context: Context) {
+            // 只发 ACTION_STOP，由 stopEverything() 统一清状态，避免与 stopService 竞态
             val intent = Intent(context, LocationTrackingService::class.java).setAction(ACTION_STOP)
             runCatching { context.startService(intent) }
-            runCatching { context.stopService(Intent(context, LocationTrackingService::class.java)) }
         }
     }
 }

@@ -73,7 +73,7 @@ import org.osmdroid.views.overlay.Overlay
  * 并按当前视口 bbox 裁剪，全国视角下不会去画屏幕外的几千个县。
  */
 @Composable
-fun ChinaRegionsScreen() {
+fun ChinaRegionsScreen(onOpenFullScreen: () -> Unit = {}) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -85,6 +85,8 @@ fun ChinaRegionsScreen() {
     var autoMatching by remember { mutableStateOf(false) }
     var showSync by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var selectedRegion by remember { mutableStateOf<ChinaRegion?>(null) }
 
     val visited by ChinaRegionsStore.state.collectAsStateWithLifecycle()
 
@@ -143,10 +145,20 @@ fun ChinaRegionsScreen() {
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { onOpenFullScreen() }) { Text("全屏", fontSize = 12.sp) }
+                    TextButton(onClick = { editing = !editing }) { Text(if (editing) "完成" else "编辑", fontSize = 12.sp) }
+                }
+                Row {
                     Text(
                         "共 ${regions.size} 个${level.title}级区划",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (editing) "点击区域点亮/取消" else "点选区域查看详情",
+                        fontSize = 12.sp,
+                        color = if (editing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.height(10.dp))
@@ -172,7 +184,10 @@ fun ChinaRegionsScreen() {
                 regions = regions,
                 litKeys = litKeys,
                 level = level,
-                onTapRegion = { region -> region?.let { toggleRegion(it) } },
+                onTapRegion = { region ->
+                    selectedRegion = region
+                    if (editing) region?.let { toggleRegion(it) }
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -205,6 +220,31 @@ fun ChinaRegionsScreen() {
                         color = MaterialTheme.colorScheme.inverseOnSurface,
                         fontSize = 13.sp
                     )
+                }
+            }
+
+            selectedRegion?.let { region ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    tonalElevation = 4.dp
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(region.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(
+                            "${region.level.title} · ${if (region.visitedKey in litKeys) "已点亮" else "未点亮"}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (editing) {
+                            TextButton(onClick = { toggleRegion(region) }) {
+                                Text(if (region.visitedKey in litKeys) "取消点亮" else "点亮这里")
+                            }
+                        }
+                    }
                 }
             }
 

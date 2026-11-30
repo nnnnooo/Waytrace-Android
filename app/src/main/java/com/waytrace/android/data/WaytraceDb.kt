@@ -431,6 +431,24 @@ class WaytraceDb private constructor(private val appContext: Context) :
         return out
     }
 
+    fun savePrivacyZone(zone: PrivacyZone) {
+        val values = ContentValues().apply {
+            put("id", zone.id)
+            put("name", zone.name)
+            put("latitude", zone.lat)
+            put("longitude", zone.lon)
+            put("radius", zone.radius)
+        }
+        writableDatabase.insertWithOnConflict(
+            "privacy_zones", null, values,
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    fun deletePrivacyZone(id: String) {
+        writableDatabase.delete("privacy_zones", "id = ?", arrayOf(id))
+    }
+
     // ---------------------------------------------------------------- 附加状态
 
     fun putBackupState(key: String, payload: ByteArray) {

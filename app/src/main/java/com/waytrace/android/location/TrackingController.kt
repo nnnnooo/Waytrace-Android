@@ -30,6 +30,18 @@ object TrackingController {
         }
     }
 
+    /**
+     * 应用冷启动/回到前台时自愈：磁盘上开关还开着，但进程被回收导致 Hub 归零时重新拉起服务。
+     * 对应 iOS Waytrace16App 的 scenePhase(.active) -> engine.refreshState()。
+     */
+    fun ensureRunning(context: Context) {
+        val shouldRun = Prefs.enabled || Prefs.activeTripId != null
+        if (!shouldRun || TrackingHub.status.value.enabled) return
+        if (!runCatching { LocationTrackingService.start(context) }.isSuccess) {
+            TrackingHub.setLastError("恢复后台记录失败，请重新打开记录开关")
+        }
+    }
+
     fun setMode(context: Context, mode: TrackingMode) {
         Prefs.modeKey = mode.key
         TrackingHub.setMode(mode)
@@ -43,6 +55,16 @@ object TrackingController {
         val until = System.currentTimeMillis() + minutes * 60_000L
         Prefs.pausedUntil = until
         TrackingHub.setPaused(until)
+        TrackingHub.setActivity(com.waytrace.android.core.TrackActivity.PAUSED)
+        val intent = Intent(context, LocationTrackingService::class.java)
+            .setAction(LocationTrackingService.ACTION_PAUSE)
+        runCatching { context.startService(intent) }
+    }
+
+    /** 指定绝对时间暂停；Long.MAX_VALUE 表示“直到我继续” */
+    fun pauseUntil(context: Context, millis: Long) {
+        Prefs.pausedUntil = millis
+        TrackingHub.setPaused(millis)
         TrackingHub.setActivity(com.waytrace.android.core.TrackActivity.PAUSED)
         val intent = Intent(context, LocationTrackingService::class.java)
             .setAction(LocationTrackingService.ACTION_PAUSE)

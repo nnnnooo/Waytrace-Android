@@ -81,7 +81,7 @@ private enum class PassportTab(val title: String) {
 }
 
 @Composable
-fun PassportScreen(onBack: () -> Unit) {
+fun PassportScreen(onBack: () -> Unit, onOpenVisaWallet: () -> Unit = {}) {
     val revision by Store.revision.collectAsStateWithLifecycle()
     val passportRevision by PassportStore.revision.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -102,7 +102,14 @@ fun PassportScreen(onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 30.dp)
     ) {
-        item { ScreenHeader(title = "护照与印章", subtitle = "每一段国境线，都盖一枚章", onBack = onBack) }
+        item {
+            ScreenHeader(
+                title = "护照与印章",
+                subtitle = "每一段国境线，都盖一枚章",
+                onBack = onBack,
+                trailing = { TextButton(onClick = onOpenVisaWallet) { Text("签证夹") } }
+            )
+        }
 
         item {
             PassportCover(

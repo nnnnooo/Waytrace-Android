@@ -47,6 +47,7 @@ import com.waytrace.android.core.Prefs
 import com.waytrace.android.core.TrackingMode
 import com.waytrace.android.data.BackupManager
 import com.waytrace.android.data.Store
+import com.waytrace.android.export.GpxExporter
 import com.waytrace.android.location.Permissions
 import com.waytrace.android.location.TrackingController
 import com.waytrace.android.location.TrackingHub
@@ -55,7 +56,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenCalendarExport: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenPrivacyZones: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenPhotoImport: () -> Unit
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val status by TrackingHub.status.collectAsStateWithLifecycle()
@@ -70,6 +78,11 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
     var showImportDialog by remember { mutableStateOf(false) }
     var pendingMerge by remember { mutableStateOf(false) }
     var showOnThisDay by remember { mutableStateOf(Prefs.showOnThisDay) }
+    var haptics by remember { mutableStateOf(Prefs.hapticsEnabled) }
+    var notifyArrival by remember { mutableStateOf(Prefs.notifyNewPlace) }
+    var notifyMilestone by remember { mutableStateOf(Prefs.notifyMilestone) }
+    var notifyWeekly by remember { mutableStateOf(Prefs.notifyWeekly) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     fun refreshPermissionStates() {
         batteryIgnored = Permissions.isIgnoringBatteryOptimizations(context)
@@ -145,6 +158,22 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
         )
     }
 
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("删除所有数据？") },
+            text = { Text("所有轨迹、地点、旅程和隐私区域都会从这台设备永久删除。建议先导出备份。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteConfirm = false
+                    Store.deleteAllData()
+                    toast(context, "已删除本机全部足迹数据")
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") } }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenHeader(title = "设置", onBack = onBack)
 
@@ -154,6 +183,37 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                SectionCard(title = "账户") {
+                    ActionRow(text = if (Prefs.profileName.isBlank()) "编辑护照个人信息" else "护照姓名：${Prefs.profileName}") {
+                        onOpenProfile()
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "语言与触感") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("语言", fontWeight = FontWeight.Medium)
+                            Text("跟随系统 / 简体中文（界面文案）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = {
+                            Prefs.language = if (Prefs.language == "system") "zh" else "system"
+                            toast(context, "已切换语言偏好，界面文案仍为简体中文")
+                        }) { Text(if (Prefs.language == "system") "跟随系统" else "简体中文") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("触感反馈", fontWeight = FontWeight.Medium)
+                            Text("切换页面与按钮时轻微震动", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = haptics, onCheckedChange = { haptics = it; Prefs.hapticsEnabled = it })
+                    }
+                }
+            }
+
             item {
                 SectionCard(title = "自动记录") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,6 +294,9 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
                             Text(text = if (Prefs.isPaused()) "恢复" else "暂停 30 分钟")
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ActionRow(text = "定位与耗电诊断") { onOpenDiagnostics() }
                 }
             }
 
@@ -289,6 +352,48 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
             }
 
             item {
+                SectionCard(title = "通知") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("第一次到达新地方", fontWeight = FontWeight.Medium)
+                            Text("只在手机上生成通知，不经过服务器", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = notifyArrival, onCheckedChange = { notifyArrival = it; Prefs.notifyNewPlace = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text("达成里程碑") }
+                        Switch(checked = notifyMilestone, onCheckedChange = { notifyMilestone = it; Prefs.notifyMilestone = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text("每周一回顾上周") }
+                        Switch(checked = notifyWeekly, onCheckedChange = { notifyWeekly = it; Prefs.notifyWeekly = it })
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = "照片") {
+                    ActionRow(text = "从相册导入历史足迹") { onOpenPhotoImport() }
+                    Text(
+                        "仅在本机读取拍摄时间与 GPS；照片不会上传。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
+                SectionCard(title = "隐私区域") {
+                    ActionRow(text = "管理隐私区域") { onOpenPrivacyZones() }
+                    Text(
+                        "隐私区域内的轨迹会从 GPX 导出中切开。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
                 SectionCard(title = "数据备份") {
                     Text(
                         text = "导出的 .sqlite 与 iPhone 版备份格式完全一致，可直接互相恢复。",
@@ -300,6 +405,16 @@ fun SettingsScreen(onBack: () -> Unit, onOpenCalendarExport: () -> Unit) {
                         createBackup.launch("Waytrace16-Backup.sqlite")
                     }
                     ActionRow(text = "从备份恢复") { showImportDialog = true }
+                    ActionRow(text = "导出全部轨迹（GPX）") {
+                        val gpx = GpxExporter.build(
+                            chunks = Store.allChunks(),
+                            stays = Store.allStays(),
+                            zones = Store.privacyZones(),
+                            name = "Waytrace-All"
+                        )
+                        toast(context, shareText(context, "Waytrace-All.gpx", "application/gpx+xml", gpx, "导出全部轨迹"))
+                    }
+                    ActionRow(text = "删除所有数据") { showDeleteConfirm = true }
                 }
             }
 

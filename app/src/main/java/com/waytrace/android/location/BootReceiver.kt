@@ -15,7 +15,7 @@ class BootReceiver : BroadcastReceiver() {
 
         Prefs.init(context)
         Store.init(context)
-        if (!Prefs.enabled) return
+        if (!Prefs.enabled && Prefs.activeTripId == null) return
 
         runCatching { LocationTrackingService.start(context) }
     }

@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.waytrace.android.data.Store
+import com.waytrace.android.location.TrackingController
 import com.waytrace.android.ui.RootScreen
 import com.waytrace.android.ui.theme.WaytraceTheme
 
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this)
+        TrackingController.ensureRunning(this)
         setContent {
             WaytraceTheme {
                 Surface(
@@ -28,5 +30,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从后台回到前台：如果服务被 ROM 清掉但开关还开着，立刻补拉
+        TrackingController.ensureRunning(this)
     }
 }

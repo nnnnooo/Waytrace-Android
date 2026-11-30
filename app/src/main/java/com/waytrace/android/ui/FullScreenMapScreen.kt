@@ -85,12 +85,13 @@ internal val MAP_BLUE = Color(0xFF1D6FE0)
  * 对应 iOS v1.4.4 的 `FullScreenDayMapView`。
  */
 @Composable
-fun FullScreenMapScreen(onBack: () -> Unit) {
+fun FullScreenMapScreen(onBack: () -> Unit, dayMillis: Long = TimeX.dayStart(System.currentTimeMillis())) {
     val haptic = LocalHapticFeedback.current
-    val todayChunks by Store.todayChunks.collectAsStateWithLifecycle()
-    val todayStays by Store.todayStays.collectAsStateWithLifecycle()
+    val revision by Store.revision.collectAsStateWithLifecycle()
+    val dayChunks = remember(revision, dayMillis) { Store.chunksOfDay(dayMillis) }
+    val dayStays = remember(revision, dayMillis) { Store.staysOfDay(dayMillis) }
 
-    val chunks = todayChunks
+    val chunks = dayChunks
 
     var isEditing by remember { mutableStateOf(false) }
     var showBrowseDots by remember { mutableStateOf(false) }
@@ -176,8 +177,8 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
         }
     }
 
-    val stayPoints = remember(todayStays) {
-        todayStays.map { ChinaCoord.toMap(LatLng(it.lat, it.lon)) }
+    val stayPoints = remember(dayStays) {
+        dayStays.map { ChinaCoord.toMap(LatLng(it.lat, it.lon)) }
     }
 
     // 同步到桥（Overlay 只读这些字段，不触发重组）
@@ -384,7 +385,7 @@ fun FullScreenMapScreen(onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("停留点 ", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${todayStays.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MAP_BLUE)
+                        Text("${dayStays.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MAP_BLUE)
                         Text(" 个", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(6.dp))

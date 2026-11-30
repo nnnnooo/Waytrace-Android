@@ -79,7 +79,7 @@ fun RootScreen() {
         ) {
             composable("today") {
                 TodayScreen(
-                    onOpenMap = { navController.navigate("map") },
+                    onOpenMap = { day -> navController.navigate("map/$day") },
                     onOpenStay = { stayId -> navController.navigate("stay/$stayId") },
                     onOpenSettings = { navController.navigate("settings") }
                 )
@@ -92,16 +92,39 @@ fun RootScreen() {
                     onOpenProvince = { name -> navController.navigate("province/${Uri.encode(name)}") },
                     onOpenPlaces = { navController.navigate("placesManage") },
                     onOpenPassport = { navController.navigate("passport") },
-                    onOpenMustSee = { navController.navigate("mustsee") }
+                    onOpenMustSee = { navController.navigate("mustsee") },
+                    onOpenBlindBox = { navController.navigate("blindbox") },
+                    onOpenWorldMap = { navController.navigate("worldMap") },
+                    onOpenPhotoImport = { navController.navigate("photoImport") },
+                    onOpenSettings = { navController.navigate("settings") }
                 )
             }
 
             composable("passport") {
-                PassportScreen(onBack = { navController.popBackStack() })
+                PassportScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenVisaWallet = { navController.navigate("visaWallet") }
+                )
+            }
+
+            composable("visaWallet") {
+                VisaWalletScreen(onBack = { navController.popBackStack() })
             }
 
             composable("mustsee") {
                 MustSeeScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("blindbox") {
+                BlindBoxScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("worldMap") {
+                WorldMapScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("photoImport") {
+                PhotoImportScreen(onBack = { navController.popBackStack() })
             }
 
             composable("placesManage") {
@@ -132,7 +155,11 @@ fun RootScreen() {
             }
 
             composable("regions") {
-                ChinaRegionsScreen()
+                ChinaRegionsScreen(onOpenFullScreen = { navController.navigate("regionsFull") })
+            }
+
+            composable("regionsFull") {
+                ChinaRegionsScreen(onOpenFullScreen = { navController.popBackStack() })
             }
 
             composable("country/{code}") { entry ->
@@ -178,13 +205,28 @@ fun RootScreen() {
             composable("stats") {
                 StatsScreen(
                     onOpenRoutes = { navController.navigate("routes") },
+                    onOpenYearReport = { navController.navigate("yearReport") },
                     onOpenJourney = { navController.navigate("journey") },
-                    onOpenFirsts = { navController.navigate("firsts") }
+                    onOpenFirsts = { navController.navigate("firsts") },
+                    onOpenPortrait = { navController.navigate("portrait") },
+                    onOpenMilestones = { navController.navigate("milestones") }
                 )
             }
 
             composable("routes") {
                 AllRoutesScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("yearReport") {
+                YearReportScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("milestones") {
+                MilestonesScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable("portrait") {
+                PortraitScreen(onBack = { navController.popBackStack() })
             }
 
             composable("journey") {
@@ -194,8 +236,10 @@ fun RootScreen() {
             composable("firsts") {
                 FirstsScreen(onBack = { navController.popBackStack() })
             }
-            composable("map") {
-                FullScreenMapScreen(onBack = { navController.popBackStack() })
+            composable("map/{dayMillis}") { entry ->
+                val day = entry.arguments?.getString("dayMillis")?.toLongOrNull()
+                    ?: com.waytrace.android.core.TimeX.dayStart(System.currentTimeMillis())
+                FullScreenMapScreen(onBack = { navController.popBackStack() }, dayMillis = day)
             }
             composable("stay/{stayId}") { entry ->
                 StayDetailScreen(
@@ -206,11 +250,24 @@ fun RootScreen() {
             composable("settings") {
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onOpenCalendarExport = { navController.navigate("calendarExport") }
+                    onOpenCalendarExport = { navController.navigate("calendarExport") },
+                    onOpenProfile = { navController.navigate("profileEditor") },
+                    onOpenPrivacyZones = { navController.navigate("privacyZones") },
+                    onOpenDiagnostics = { navController.navigate("diagnostics") },
+                    onOpenPhotoImport = { navController.navigate("photoImport") }
                 )
             }
             composable("calendarExport") {
                 CalendarExportScreen(onBack = { navController.popBackStack() })
+            }
+            composable("profileEditor") {
+                ProfileEditorScreen(onBack = { navController.popBackStack() })
+            }
+            composable("privacyZones") {
+                PrivacyZonesScreen(onBack = { navController.popBackStack() })
+            }
+            composable("diagnostics") {
+                LocationDiagnosticsScreen(onBack = { navController.popBackStack() })
             }
         }
     }

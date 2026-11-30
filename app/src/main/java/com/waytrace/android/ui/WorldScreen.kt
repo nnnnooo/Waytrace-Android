@@ -1,6 +1,7 @@
 package com.waytrace.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -54,6 +56,10 @@ import com.waytrace.android.core.TimeX
 import com.waytrace.android.data.CityStat
 import com.waytrace.android.data.CountryNames
 import com.waytrace.android.data.CountryStat
+import com.waytrace.android.data.MustSeeCatalog
+import com.waytrace.android.data.MustSeeStore
+import com.waytrace.android.data.PassportStore
+import com.waytrace.android.data.Stay
 import com.waytrace.android.data.Store
 import com.waytrace.android.data.WorldStats
 import kotlinx.coroutines.Dispatchers
@@ -72,8 +78,15 @@ private enum class WorldSort(val title: String) {
     EARLIEST("最早到访")
 }
 
+private data class FrequentPlace(
+    val name: String,
+    val visits: Int,
+    val latest: Long,
+    val city: String?
+)
+
 /**
- * 「足迹」首页：2×2 统计 + 国家/城市列表（大洲筛选、搜索、排序）。
+ * 「足迹」首页：与 iOS WorldView 一致的四宫格 + 卡片入口 + 国家/城市列表。
  */
 @Composable
 fun WorldScreen(
@@ -82,7 +95,11 @@ fun WorldScreen(
     onOpenProvince: (String) -> Unit,
     onOpenPlaces: () -> Unit,
     onOpenPassport: () -> Unit,
-    onOpenMustSee: () -> Unit
+    onOpenMustSee: () -> Unit,
+    onOpenBlindBox: () -> Unit,
+    onOpenWorldMap: () -> Unit,
+    onOpenPhotoImport: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val revision by Store.revision.collectAsStateWithLifecycle()
@@ -92,6 +109,10 @@ fun WorldScreen(
     var totalDays by remember { mutableStateOf(0) }
     var placeCount by remember { mutableStateOf(0) }
     var provinces by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var allStays by remember { mutableStateOf<List<Stay>>(emptyList()) }
+    var frequent by remember { mutableStateOf<List<FrequentPlace>>(emptyList()) }
+    var passportCounts by remember { mutableStateOf(Triple(0, 0, 0)) }
+    var mustSeeCounts by remember { mutableStateOf(Pair(0, 0)) }
     var loading by remember { mutableStateOf(true) }
 
     var mode by remember { mutableStateOf(WorldListMode.COUNTRIES) }
@@ -103,6 +124,23 @@ fun WorldScreen(
         loading = true
         val data = withContext(Dispatchers.Default) {
             val stays = Store.allStays()
+            val passport = PassportStore.build(stays)
+            val chinaLit = MustSeeStore.visitedMap(MustSeeCatalog.china, stays).size
+            val worldLit = MustSeeStore.visitedMap(MustSeeCatalog.world, stays).size
+            val freq = stays
+                .filter { it.displayName != "未知地点" }
+                .groupBy { it.displayName }
+                .map { (name, list) ->
+                    FrequentPlace(
+                        name = name,
+                        visits = list.size,
+                        latest = list.maxOf { it.arrival },
+                        city = list.maxByOrNull { it.arrival }?.city
+                    )
+                }
+                .filter { it.visits >= 2 }
+                .sortedByDescending { it.visits }
+                .take(30)
             WorldData(
                 countries = WorldStats.countryStats(stays),
                 cities = WorldStats.cityStats(stays),
@@ -114,7 +152,11 @@ fun WorldScreen(
                     .eachCount()
                     .entries
                     .sortedByDescending { it.value }
-                    .map { it.key to it.value }
+                    .map { it.key to it.value },
+                stays = stays,
+                frequent = freq,
+                passportCounts = Triple(passport.entryCount, passport.provinces.size, passport.cities.size),
+                mustSeeCounts = chinaLit to worldLit
             )
         }
         countries = data.countries
@@ -122,7 +164,22 @@ fun WorldScreen(
         totalDays = data.totalDays
         placeCount = data.placeCount
         provinces = data.provinces
+        allStays = data.stays
+        frequent = data.frequent
+        passportCounts = data.passportCounts
+        mustSeeCounts = data.mustSeeCounts
         loading = false
+    }
+
+    val searchResults = remember(allStays, query) {
+        val q = query.trim()
+        if (q.isEmpty()) emptyList()
+        else allStays.filter { stay ->
+            stay.displayName.contains(q, true) ||
+                stay.city?.contains(q, true) == true ||
+                stay.country?.contains(q, true) == true ||
+                stay.street?.contains(q, true) == true
+        }.sortedByDescending { it.arrival }.take(50)
     }
 
     val filteredCountries = remember(countries, continent, sort, query) {
@@ -152,7 +209,18 @@ fun WorldScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = "足迹", subtitle = "把走过的城市与地点收进一张地图")
+        ScreenHeader(
+            title = "足迹",
+            subtitle = "把走过的城市与地点收进一张地图",
+            trailing = {
+                IconButton(onClick = onOpenPhotoImport) {
+                    Text("📷", fontSize = 18.sp)
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Text("⚙", fontSize = 18.sp)
+                }
+            }
+        )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -213,26 +281,93 @@ fun WorldScreen(
 
             item { Spacer(Modifier.height(16.dp)) }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WorldFeature(
-                        title = "护照与印章",
-                        subtitle = "出入境章 · 省印 · 城市章",
-                        emoji = "🛂",
-                        tint = Color(0xFF8E4A3A),
-                        modifier = Modifier.weight(1f)
-                    ) { onOpenPassport() }
-                    WorldFeature(
-                        title = "此生必去",
-                        subtitle = "中国 100 · 世界 100",
-                        emoji = "🌌",
-                        tint = Color(0xFF3B5B9A),
-                        modifier = Modifier.weight(1f)
-                    ) { onOpenMustSee() }
+            if (query.isNotBlank()) {
+                item {
+                    SectionHeader("搜索结果 · ${searchResults.size}")
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (searchResults.isEmpty()) {
+                    item {
+                        EmptyHint("🔍", "没有找到相关足迹", "支持地点名称、城市、国家或街道。")
+                    }
+                } else {
+                    items(searchResults, key = { "search-${it.id}" }) { stay ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { onOpenCity(stay.city ?: "未知地点") }
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("📍", fontSize = 18.sp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(stay.displayName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(
+                                        listOfNotNull(stay.city, stay.country, TimeX.date(stay.arrival)).joinToString(" · "),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                 }
             }
 
-            item { Spacer(Modifier.height(12.dp)) }
+            item {
+                WorldFeatureRow(
+                    title = "护照与印章",
+                    subtitle = "入境 ${passportCounts.first} · 省份 ${passportCounts.second} · 城市 ${passportCounts.third}",
+                    footnote = "出入境章 · 34 省朱砂印 · 城市章",
+                    emoji = "🛂",
+                    tint = Color(0xFF8E4A3A)
+                ) { onOpenPassport() }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+            item {
+                WorldFeatureRow(
+                    title = "此生必去",
+                    subtitle = "中国与世界，各一百处值得一去的地方",
+                    footnote = "已点亮 中国 ${mustSeeCounts.first} · 世界 ${mustSeeCounts.second}",
+                    emoji = "🌌",
+                    tint = Color(0xFF3B5B9A)
+                ) { onOpenMustSee() }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+            item {
+                WorldFeatureRow(
+                    title = "旅行盲盒",
+                    subtitle = "不知道去哪儿？这次让它替你选。",
+                    footnote = "按时间与心情，抽一张目的地登机牌",
+                    emoji = "🎁",
+                    tint = Color(0xFF7A4FA3)
+                ) { onOpenBlindBox() }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+            item {
+                WorldFeatureRow(
+                    title = "足迹地图",
+                    subtitle = "地点与路线，在一张地图上重看走过的路",
+                    footnote = "地图里的轨迹已按 GCJ-02 纠偏",
+                    emoji = "🗺",
+                    tint = Color(0xFF2E7D5B)
+                ) { onOpenWorldMap() }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+            item {
+                WorldFeatureRow(
+                    title = "相册导入",
+                    subtitle = "从本地照片里找回带位置的旧足迹",
+                    footnote = "只在本地读取拍摄时间与 GPS，照片不会上传",
+                    emoji = "🖼",
+                    tint = Color(0xFFC77A20)
+                ) { onOpenPhotoImport() }
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
 
             // 搜索
             item {
@@ -354,6 +489,38 @@ fun WorldScreen(
                 }
             }
 
+            if (frequent.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(16.dp))
+                    SectionHeader("常去的地方")
+                    Spacer(Modifier.height(8.dp))
+                }
+                items(frequent.take(10), key = { "freq-${it.name}" }) { place ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { place.city?.let(onOpenCity) ?: onOpenPlaces() }
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("🏠", fontSize = 18.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(place.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${place.visits} 次到访 · 最近 ${TimeX.date(place.latest)}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Filled.ChevronRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
             if (loading) {
                 item {
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -370,7 +537,11 @@ private class WorldData(
     val cities: List<CityStat>,
     val totalDays: Int,
     val placeCount: Int,
-    val provinces: List<Pair<String, Int>>
+    val provinces: List<Pair<String, Int>>,
+    val stays: List<Stay>,
+    val frequent: List<FrequentPlace>,
+    val passportCounts: Triple<Int, Int, Int>,
+    val mustSeeCounts: Pair<Int, Int>
 )
 
 @Composable
@@ -507,6 +678,42 @@ private fun CityRow(stat: CityStat, onClick: () -> Unit) {
                 modifier = Modifier.size(16.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun WorldFeatureRow(
+    title: String,
+    subtitle: String,
+    footnote: String,
+    emoji: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        onClick = onClick
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) { Text(emoji, fontSize = 26.sp) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(footnote, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -70,6 +70,20 @@ class TrackingEngine(private val context: Context) {
 
     // ------------------------------------------------------------ 入口
 
+    /** 进程被强杀后把未成段轨迹点接回来，避免“划走那段丢了” */
+    fun restorePending() {
+        if (pending.isNotEmpty()) return
+        val restored = PendingTrackStore.load(context)
+        if (restored.isEmpty()) return
+        pending.addAll(restored)
+        lastAccepted = restored.lastOrNull()
+        TrackingHub.setPending(pending.size)
+    }
+
+    fun persistPending() {
+        PendingTrackStore.save(context, pending)
+    }
+
     fun onLocation(
         lat: Double,
         lon: Double,
@@ -129,6 +143,7 @@ class TrackingEngine(private val context: Context) {
 
     fun shutdown() {
         flushChunk(carryOver = false)
+        persistPending()
         val stay = openStay
         if (stay != null) {
             val end = lastAccepted?.time ?: System.currentTimeMillis()
@@ -174,6 +189,8 @@ class TrackingEngine(private val context: Context) {
         lastAccepted = point
         pending.add(point)
         TrackingHub.setPending(pending.size)
+        // 每 10 点落盘一次；进程被直接杀掉时最多只丢 10 个点
+        if (pending.size % 10 == 0) persistPending()
 
         val first = pending.firstOrNull()
         if (pending.size >= CHUNK_MAX_POINTS ||
@@ -189,6 +206,7 @@ class TrackingEngine(private val context: Context) {
         if (carryOver && points.isNotEmpty()) pending.add(points[points.size - 1])
         if (!carryOver) lastAccepted = null
         TrackingHub.setPending(pending.size)
+        persistPending()
         if (points.size < 2) return
         if (Geo.pathLength(points) <= 15.0) return
         // 手动高精度记录中：轨迹打上旅程 ID，并按用户选择的徒步/跑步/骑行覆盖自动分类

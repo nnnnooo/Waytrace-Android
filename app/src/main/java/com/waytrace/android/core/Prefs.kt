@@ -23,6 +23,13 @@ object Prefs {
     const val KEY_JOURNEY_ROUTE = "wt16.journey.route"
     const val KEY_PHOTOS_LOCATED_ONLY = "wt16.photos.locatedOnly"
     const val KEY_HAPTICS = "wt16.haptics.enabled"
+    const val KEY_BLIND_BOX = "wt16.blindbox.saved"
+    const val KEY_LANGUAGE = "wt16.language"
+    const val KEY_NOTIFY_ARRIVAL = "wt16.notify.newPlace"
+    const val KEY_NOTIFY_MILESTONE = "wt16.notify.milestone"
+    const val KEY_NOTIFY_WEEKLY = "wt16.notify.weekly"
+    const val KEY_STEP_BASELINE = "wt16.steps.baseline"
+    const val KEY_STEP_BASELINE_DAY = "wt16.steps.baselineDay"
 
     // 日历导出（键名与 iOS CalendarExportService.Keys 对齐）
     const val KEY_CAL_MODE = "wt16.calendar.mode"
@@ -102,6 +109,35 @@ object Prefs {
     var hapticsEnabled: Boolean
         get() = require().getBoolean(KEY_HAPTICS, true)
         set(value) = require().edit().putBoolean(KEY_HAPTICS, value).apply()
+
+    /** 旅行盲盒已保存的登机牌（JSON） */
+    var blindBoxSaved: String
+        get() = require().getString(KEY_BLIND_BOX, "") ?: ""
+        set(value) = require().edit().putString(KEY_BLIND_BOX, value).apply()
+
+    var language: String
+        get() = require().getString(KEY_LANGUAGE, "system") ?: "system"
+        set(value) = require().edit().putString(KEY_LANGUAGE, value).apply()
+
+    var notifyNewPlace: Boolean
+        get() = require().getBoolean(KEY_NOTIFY_ARRIVAL, true)
+        set(value) = require().edit().putBoolean(KEY_NOTIFY_ARRIVAL, value).apply()
+
+    var notifyMilestone: Boolean
+        get() = require().getBoolean(KEY_NOTIFY_MILESTONE, true)
+        set(value) = require().edit().putBoolean(KEY_NOTIFY_MILESTONE, value).apply()
+
+    var notifyWeekly: Boolean
+        get() = require().getBoolean(KEY_NOTIFY_WEEKLY, true)
+        set(value) = require().edit().putBoolean(KEY_NOTIFY_WEEKLY, value).apply()
+
+    var stepBaseline: Float
+        get() = require().getFloat(KEY_STEP_BASELINE, -1f)
+        set(value) = require().edit().putFloat(KEY_STEP_BASELINE, value).apply()
+
+    var stepBaselineDay: String
+        get() = require().getString(KEY_STEP_BASELINE_DAY, "") ?: ""
+        set(value) = require().edit().putString(KEY_STEP_BASELINE_DAY, value).apply()
 
     // ------------------------------------------------------------ 日历导出偏好
 

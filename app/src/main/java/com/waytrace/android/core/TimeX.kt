@@ -33,6 +33,12 @@ object TimeX {
 
     fun monthDay(millis: Long): String = format(millis, "M月d日")
 
+    fun year(millis: Long): Int {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = millis
+        return cal.get(Calendar.YEAR)
+    }
+
     fun weekDay(millis: Long): String = format(millis, "EEEE")
 
     fun iso(millis: Long): String = format(millis, "yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US, utc = true)

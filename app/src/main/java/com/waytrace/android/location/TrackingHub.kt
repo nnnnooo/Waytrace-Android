@@ -17,7 +17,8 @@ data class TrackingStatus(
     val pendingPoints: Int = 0,
     val pausedUntil: Long = 0L,
     val isPrecise: Boolean = true,
-    val hasBackgroundPermission: Boolean = false
+    val hasBackgroundPermission: Boolean = false,
+    val lastError: String = ""
 )
 
 object TrackingHub {
@@ -47,7 +48,17 @@ object TrackingHub {
         it.copy(isPrecise = precise, hasBackgroundPermission = background)
     }
 
+    fun setLastError(message: String) = update { it.copy(lastError = message) }
+
     fun reset() = update {
-        it.copy(enabled = false, activity = TrackActivity.OFF, accuracy = -1f, speed = 0f, pendingPoints = 0, pausedUntil = 0L)
+        it.copy(
+            enabled = false,
+            activity = TrackActivity.OFF,
+            accuracy = -1f,
+            speed = 0f,
+            pendingPoints = 0,
+            pausedUntil = 0L,
+            lastError = ""
+        )
     }
 }

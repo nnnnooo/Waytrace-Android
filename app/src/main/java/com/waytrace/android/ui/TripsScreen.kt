@@ -88,6 +88,8 @@ fun TripsScreen(
     var dismissed by remember { mutableStateOf(Prefs.dismissedTrips) }
     var loading by remember { mutableStateOf(true) }
     var importBusy by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf(0) }
+    var yearFilter by remember { mutableStateOf(0) }
 
     LaunchedEffect(revision, dismissed) {
         loading = true
@@ -143,10 +145,19 @@ fun TripsScreen(
         UserPrefsBackup.syncToBackup()
     }
 
-    val grouped = remember(trips) {
-        trips.groupBy { row ->
-            Calendar.getInstance().apply { timeInMillis = row.trip.startDate }.get(Calendar.YEAR)
-        }.toSortedMap(compareByDescending { it })
+    val years = remember(trips) {
+        trips.map { TimeX.year(it.trip.startDate) }.distinct().sortedDescending()
+    }
+    val visibleTrips = remember(trips, tab, yearFilter) {
+        trips.filter { row ->
+            val inTab = tab == 0 || row.trip.activityRaw != null
+            val inYear = yearFilter == 0 || TimeX.year(row.trip.startDate) == yearFilter
+            inTab && inYear
+        }
+    }
+    val grouped = remember(visibleTrips) {
+        visibleTrips.groupBy { row -> TimeX.year(row.trip.startDate) }
+            .toSortedMap(compareByDescending { it })
     }
 
     LazyColumn(
@@ -154,7 +165,47 @@ fun TripsScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 30.dp)
     ) {
         item {
-            ScreenHeader(title = "旅程", subtitle = "自动发现远行，也可以手动记录一段徒步")
+            ScreenHeader(title = "旅程", subtitle = "旅程把几天的轨迹、地点和照片收在一起")
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(Modifier.padding(3.dp)) {
+                    listOf("旅程 ${trips.count { it.trip.activityRaw == null }}", "记录 ${trips.count { it.trip.activityRaw != null }}")
+                        .forEachIndexed { index, label ->
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(17.dp),
+                                color = if (tab == index) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                onClick = { tab = index }
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 13.sp,
+                                    color = if (tab == index) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                }
+            }
+        }
+
+        item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "全部").plus(years.map { it to "$it" }).forEach { (value, label) ->
+                    FlowChip("$label ${if (value == 0) visibleTrips.size else visibleTrips.count { TimeX.year(it.trip.startDate) == value }}", yearFilter == value) {
+                        yearFilter = value
+                    }
+                }
+            }
         }
 
         item {
@@ -181,7 +232,7 @@ fun TripsScreen(
             }
         }
 
-        if (discovered.isNotEmpty()) {
+        if (discovered.isNotEmpty() && tab == 0) {
             item { HSpacer(18) }
             item { SectionTitle("发现的旅程", "${discovered.size} 段") }
             item {
@@ -200,7 +251,7 @@ fun TripsScreen(
             }
         }
 
-        if (trips.isEmpty() && discovered.isEmpty() && !loading) {
+        if (visibleTrips.isEmpty() && (tab != 0 || discovered.isEmpty()) && !loading) {
             item {
                 HSpacer(20)
                 EmptyHint(

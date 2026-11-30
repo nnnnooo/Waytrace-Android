@@ -67,6 +67,21 @@ object Store {
 
     fun privacyZones(): List<PrivacyZone> = db().privacyZones()
 
+    fun savePrivacyZone(zone: PrivacyZone) {
+        db().savePrivacyZone(zone)
+        _revision.update { it + 1 }
+    }
+
+    fun deletePrivacyZone(id: String) {
+        db().deletePrivacyZone(id)
+        _revision.update { it + 1 }
+    }
+
+    fun deleteAllData() {
+        db().clearBusinessTables()
+        _revision.update { it + 1 }
+    }
+
     fun stay(id: String): Stay? = db().allStays().firstOrNull { it.id == id }
 
     fun chunk(id: String): TrackChunk? = db().allChunks().firstOrNull { it.id == id }
